@@ -650,8 +650,13 @@ body.trek-ui {
     .hero-duration{font-size:13px;color:#c7d2fe;margin-top:5px;}
 
     /* Tab bar */
-    .tabs{display:flex;gap:0;border-bottom:1px solid var(--border-primary);flex-wrap:wrap;padding:0 24px;}
-    .tab{padding:10px 14px;font-size:13px;font-weight:500;cursor:pointer;color:var(--text-muted);border:none;background:none;border-bottom:2px solid transparent;margin-bottom:-1px;font-family:inherit;transition:color .12s,border-color .12s;}
+    .tabs{display:flex;gap:0;border-bottom:1px solid var(--border-primary);flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;padding:0 24px;}
+    .tabs::-webkit-scrollbar{display:none;}
+    /* Fades whichever edge has tabs scrolled out of view (classes set by updateTabsFade). */
+    .tabs.more-right{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 48px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 48px),transparent);}
+    .tabs.more-left{-webkit-mask-image:linear-gradient(to right,transparent,#000 48px);mask-image:linear-gradient(to right,transparent,#000 48px);}
+    .tabs.more-left.more-right{-webkit-mask-image:linear-gradient(to right,transparent,#000 48px,#000 calc(100% - 48px),transparent);mask-image:linear-gradient(to right,transparent,#000 48px,#000 calc(100% - 48px),transparent);}
+    .tab{flex-shrink:0;white-space:nowrap;padding:10px 14px;font-size:13px;font-weight:500;cursor:pointer;color:var(--text-muted);border:none;background:none;border-bottom:2px solid transparent;margin-bottom:-1px;font-family:inherit;transition:color .12s,border-color .12s;}
     .tab:hover{color:var(--text-primary);}
     .tab.active{color:var(--accent);border-bottom-color:var(--accent);}
     .pane{display:none;padding:20px 24px;}.pane.active{display:block;}
@@ -747,10 +752,10 @@ body.trek-ui {
     .allowance-title{font-size:14px;font-weight:800;color:var(--text-primary);}
     .allowance-remove{background:none;border:none;color:var(--danger);font-size:11.5px;cursor:pointer;font-family:inherit;}
     .allowance-items{display:flex;flex-direction:column;gap:4px;}
-    .a-row{display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid var(--border-secondary);}
+    .a-row{display:grid;grid-template-columns:minmax(90px,35%) 1fr;gap:10px;align-items:baseline;padding:5px 0;border-bottom:1px solid var(--border-secondary);}
     .a-row:last-child{border-bottom:none;}
     .a-lbl{font-size:11.5px;color:var(--text-muted);}
-    .a-val{font-size:12px;font-weight:700;color:var(--text-primary);text-align:right;max-width:60%;}
+    .a-val{font-size:12px;font-weight:700;color:var(--text-primary);line-height:1.45;}
     .a-note{font-size:11.5px;color:var(--warning);background:var(--warning-soft);padding:5px 8px;border-radius:6px;margin-top:5px;line-height:1.4;}
     .a-live{margin-top:10px;padding-top:10px;border-top:1px dashed var(--border-secondary);}
     .a-live-title{font-size:10.5px;font-weight:800;letter-spacing:0.04em;text-transform:uppercase;color:var(--text-muted);margin-bottom:6px;}
@@ -791,9 +796,9 @@ body.trek-ui {
     .embassy-note{font-size:11px;color:var(--text-faint);margin-top:8px;line-height:1.4;}
 
     /* AI Briefing cards */
-    .briefing-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:4px;}
-    @media(max-width:900px){.briefing-grid{grid-template-columns:repeat(2,1fr);}}
-    @media(max-width:600px){.briefing-grid{grid-template-columns:1fr;}}
+    .briefing-grid{columns:3 240px;column-gap:14px;margin-top:4px;}
+    .briefing-grid>*{break-inside:avoid;margin-bottom:14px;}
+    .briefing-grid>.full-width{column-span:all;}
     .briefing-country-card{border:1px solid var(--border-primary);border-radius:var(--radius-md);padding:16px 18px;margin-bottom:16px;background:var(--bg-card);box-shadow:var(--shadow-card);}
     .briefing-country-card:last-child{margin-bottom:0;}
     .briefing-country-cardhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;}
@@ -840,7 +845,7 @@ body.trek-ui {
     .b-conn-option{border:1px solid var(--border-primary);border-radius:var(--radius-sm);padding:11px 13px;margin-bottom:8px;background:var(--bg-secondary);}
     .b-conn-type{font-size:13px;font-weight:700;color:var(--text-primary);margin-bottom:3px;}
     .b-conn-detail{font-size:12px;color:var(--text-muted);line-height:1.4;}
-    .b-power-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:10px;}
+    .b-power-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:8px;margin-top:10px;}
     .b-power-cell{background:var(--bg-secondary);border:1px solid var(--border-primary);border-radius:var(--radius-sm);padding:10px 12px;}
     .b-power-label{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-faint);margin-bottom:4px;}
     .b-power-value{font-size:15px;font-weight:800;color:var(--text-primary);}
@@ -863,7 +868,7 @@ body.trek-ui {
     /* Misc */
     .section-label{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--text-faint);margin:14px 0 8px;}
     .disclaimer{background:var(--warning-soft);border:1px solid color-mix(in oklch,var(--warning) 30%,transparent);color:var(--warning);border-radius:var(--radius-sm);padding:8px 10px;font-size:11.5px;line-height:1.5;margin-bottom:12px;}
-    .status-text{color:var(--text-muted);font-size:13px;padding:6px 0;}
+    .status-text{grid-column:1/-1;color:var(--text-muted);font-size:13px;padding:6px 0;}
     .status-text.error{color:var(--danger);}
     .note-bar{font-size:11.5px;color:var(--warning);background:var(--warning-soft);border:1px solid color-mix(in oklch,var(--warning) 25%,transparent);border-radius:6px;padding:6px 10px;margin-bottom:8px;}
 
@@ -1050,7 +1055,7 @@ body.trek-ui {
 
   <!-- ══ DUTY-FREE ══ -->
   <div class="pane" id="pane-duty">
-    <div class="disclaimer"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-3px;flex-shrink:0;"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg> <strong>General reference only.</strong> Allowances change, vary by residency and transport mode. Always verify with the destination's official customs authority.</div>
+    <div class="disclaimer"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-3px;flex-shrink:0;"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg> <strong>General reference only.</strong> The summary figures are curated, not live; the "Free to import" breakdown under each country is fetched live. Allowances change and vary by residency and transport mode, so always verify with the destination's official customs authority.</div>
     <div class="section-label" style="margin-top:0;">Countries on this trip</div>
     <div class="chip-wrap" id="duty-chips"></div>
     <div class="row">
@@ -1062,7 +1067,7 @@ body.trek-ui {
 
   <!-- ══ LUGGAGE ══ -->
   <div class="pane" id="pane-luggage">
-    <div class="disclaimer"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-3px;flex-shrink:0;"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg> <strong>Typical standard economy limits only.</strong> Budget fares are often stricter. Always confirm with your booking.</div>
+    <div class="disclaimer"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-3px;flex-shrink:0;"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg> <strong>Typical standard economy limits only.</strong> Figures are curated, not live, and budget fares are often stricter. Always confirm on the airline's site or your booking.</div>
     <div class="section-label" style="margin-top:0;">Add traveler</div>
     <div class="row">
       <input type="text" id="lg-name" placeholder="Traveler name" style="flex:1;min-width:120px;"/>
@@ -1091,53 +1096,10 @@ body.trek-ui {
 
 
 <script>
-var COUNTRIES={"AF":"Afghanistan","AL":"Albania","DZ":"Algeria","AS":"American Samoa","AD":"Andorra","AO":"Angola","AI":"Anguilla","AQ":"Antarctica","AG":"Antigua and Barbuda","AR":"Argentina","AM":"Armenia","AW":"Aruba","AU":"Australia","AT":"Austria","AZ":"Azerbaijan","BS":"Bahamas","BH":"Bahrain","BD":"Bangladesh","BB":"Barbados","BY":"Belarus","BE":"Belgium","BZ":"Belize","BJ":"Benin","BM":"Bermuda","BT":"Bhutan","BO":"Bolivia","BQ":"Bonaire","BA":"Bosnia and Herzegovina","BW":"Botswana","BR":"Brazil","BN":"Brunei","BG":"Bulgaria","BF":"Burkina Faso","BI":"Burundi","CV":"Cabo Verde","KH":"Cambodia","CM":"Cameroon","CA":"Canada","CF":"Central African Republic","TD":"Chad","CL":"Chile","CN":"China","CO":"Colombia","KM":"Comoros","CG":"Congo","CD":"DR Congo","CR":"Costa Rica","HR":"Croatia","CU":"Cuba","CY":"Cyprus","CZ":"Czechia","CI":"Côte d'Ivoire","DK":"Denmark","DJ":"Djibouti","DM":"Dominica","DO":"Dominican Republic","EC":"Ecuador","EG":"Egypt","SV":"El Salvador","GQ":"Equatorial Guinea","ER":"Eritrea","EE":"Estonia","SZ":"Eswatini","ET":"Ethiopia","FJ":"Fiji","FI":"Finland","FR":"France","GA":"Gabon","GM":"Gambia","GE":"Georgia","DE":"Germany","GH":"Ghana","GR":"Greece","GL":"Greenland","GD":"Grenada","GT":"Guatemala","GN":"Guinea","GW":"Guinea-Bissau","GY":"Guyana","HT":"Haiti","HN":"Honduras","HK":"Hong Kong","HU":"Hungary","IS":"Iceland","IN":"India","ID":"Indonesia","IR":"Iran","IQ":"Iraq","IE":"Ireland","IL":"Israel","IT":"Italy","JM":"Jamaica","JP":"Japan","JO":"Jordan","KZ":"Kazakhstan","KE":"Kenya","KI":"Kiribati","KP":"North Korea","KR":"South Korea","KW":"Kuwait","KG":"Kyrgyzstan","LA":"Laos","LV":"Latvia","LB":"Lebanon","LS":"Lesotho","LR":"Liberia","LY":"Libya","LI":"Liechtenstein","LT":"Lithuania","LU":"Luxembourg","MO":"Macao","MG":"Madagascar","MW":"Malawi","MY":"Malaysia","MV":"Maldives","ML":"Mali","MT":"Malta","MH":"Marshall Islands","MR":"Mauritania","MU":"Mauritius","MX":"Mexico","FM":"Micronesia","MD":"Moldova","MC":"Monaco","MN":"Mongolia","ME":"Montenegro","MA":"Morocco","MZ":"Mozambique","MM":"Myanmar","NA":"Namibia","NR":"Nauru","NP":"Nepal","NL":"Netherlands","NZ":"New Zealand","NI":"Nicaragua","NE":"Niger","NG":"Nigeria","MK":"North Macedonia","NO":"Norway","OM":"Oman","PK":"Pakistan","PW":"Palau","PA":"Panama","PG":"Papua New Guinea","PY":"Paraguay","PE":"Peru","PH":"Philippines","PL":"Poland","PT":"Portugal","QA":"Qatar","RO":"Romania","RU":"Russia","RW":"Rwanda","KN":"Saint Kitts","LC":"Saint Lucia","VC":"Saint Vincent","WS":"Samoa","SM":"San Marino","ST":"Sao Tome","SA":"Saudi Arabia","SN":"Senegal","RS":"Serbia","SC":"Seychelles","SL":"Sierra Leone","SG":"Singapore","SK":"Slovakia","SI":"Slovenia","SB":"Solomon Islands","SO":"Somalia","ZA":"South Africa","SS":"South Sudan","ES":"Spain","LK":"Sri Lanka","SD":"Sudan","SR":"Suriname","SE":"Sweden","CH":"Switzerland","SY":"Syria","TW":"Taiwan","TJ":"Tajikistan","TZ":"Tanzania","TH":"Thailand","TL":"Timor-Leste","TG":"Togo","TO":"Tonga","TT":"Trinidad and Tobago","TN":"Tunisia","TM":"Turkmenistan","TR":"Turkey","UG":"Uganda","UA":"Ukraine","AE":"United Arab Emirates","GB":"United Kingdom","US":"United States","UY":"Uruguay","UZ":"Uzbekistan","VU":"Vanuatu","VE":"Venezuela","VN":"Vietnam","YE":"Yemen","ZM":"Zambia","ZW":"Zimbabwe"};
-
-
-// country → currency code
-
-var DUTY_FREE={SE:{name:"Sweden (EU)",alcohol:"1L spirits + 4L wine + 16L beer",tobacco:"200 cigarettes or 250g tobacco",goods:"€430 air/sea · €300 land",cash:"Declare €10,000+",note:"Arriving from within EU: no fixed limits for personal use."},DK:{name:"Denmark (EU)",alcohol:"1L spirits + 4L wine + 16L beer",tobacco:"200 cigarettes or 250g tobacco",goods:"€430 air/sea · €300 land",cash:"Declare €10,000+",note:"Arriving from within EU: no fixed limits for personal use."},DE:{name:"Germany (EU)",alcohol:"1L spirits + 4L wine + 16L beer",tobacco:"200 cigarettes or 250g tobacco",goods:"€430 air/sea · €300 land",cash:"Declare €10,000+",note:"EU arrivals: no fixed limits for personal use."},FR:{name:"France (EU)",alcohol:"1L spirits + 4L wine + 16L beer",tobacco:"200 cigarettes or 250g tobacco",goods:"€430 air/sea · €300 land",cash:"Declare €10,000+",note:"EU arrivals: no fixed limits for personal use."},GB:{name:"United Kingdom",alcohol:"18L wine + 42L beer + 4L spirits",tobacco:"200 cigarettes or 250g tobacco",goods:"£390",cash:"Declare £10,000+",note:""},NO:{name:"Norway",alcohol:"1L spirits + 1.5L wine + 2L beer",tobacco:"200 cigarettes or 250g tobacco",goods:"NOK 6,000",cash:"Declare NOK 25,000+",note:"Not in EU — full allowance always applies."},CH:{name:"Switzerland",alcohol:"1L >18% + 2L ≤18%",tobacco:"250g total",goods:"CHF 300",cash:"No fixed limit",note:"Not in EU."},US:{name:"United States",alcohol:"1L (age 21+ only)",tobacco:"200 cigarettes or 100 cigars",goods:"$800 personal exemption",cash:"Declare $10,000+",note:"Cuban cigars restricted."},CA:{name:"Canada",alcohol:"1.5L wine or 1.14L spirits or 8.5L beer",tobacco:"200 cigarettes",goods:"CAD 200–800 (depends on absence duration)",cash:"Declare CAD 10,000+",note:""},JP:{name:"Japan",alcohol:"3 bottles (760ml each)",tobacco:"200 cigarettes",goods:"¥200,000",cash:"Declare ¥1,000,000+",note:""},CN:{name:"China",alcohol:"1.5L",tobacco:"400 cigarettes",goods:"RMB 5,000",cash:"Declare $5,000+ USD or RMB 20,000+",note:""},KR:{name:"South Korea",alcohol:"1L",tobacco:"200 cigarettes",goods:"$800",cash:"Declare $10,000+",note:""},TH:{name:"Thailand",alcohol:"1L",tobacco:"200 cigarettes",goods:"THB 20,000",cash:"Declare $20,000+ equivalent",note:""},SG:{name:"Singapore",alcohol:"1L spirits + 1L wine + 1L beer (48h+ stay)",tobacco:"None — all tobacco is dutiable",goods:"SGD 500 (48h+) · SGD 100 (<48h)",cash:"Declare SGD 20,000+",note:"⚠ Zero tobacco allowance trips people up!"},AU:{name:"Australia",alcohol:"2.25L",tobacco:"25 cigarettes or 25g tobacco",goods:"AUD 900",cash:"Declare AUD 10,000+",note:""},NZ:{name:"New Zealand",alcohol:"~4.5L combined",tobacco:"50 cigarettes or 50g tobacco",goods:"NZD 700",cash:"Declare NZD 10,000+",note:""},AE:{name:"United Arab Emirates",alcohol:"4L (non-Muslim visitors only)",tobacco:"400 cigarettes",goods:"AED 3,000",cash:"Declare large amounts",note:"Alcohol rules vary by emirate."},IN:{name:"India",alcohol:"2L",tobacco:"100 cigarettes or 125g tobacco",goods:"₹50,000",cash:"Declare $5,000 cash / $10,000 total",note:""},MX:{name:"Mexico",alcohol:"3L",tobacco:"200 cigarettes",goods:"$500 air · $300 land",cash:"Declare $10,000+",note:""},RO:{name:"Romania (EU)",alcohol:"1L spirits + 4L wine + 16L beer",tobacco:"200 cigarettes or 250g tobacco",goods:"€430 air/sea · €300 land",cash:"Declare €10,000+",note:"EU arrivals: no fixed limits for personal use."}};
-
-var AIRLINES={"SAS":{co:"55×40×23",ck:8,dc:"158 linear cm",dk:23,di:true,note:"Basic/Light: often no free checked bag."},"Norwegian":{co:"55×40×23",ck:10,dc:"158 linear cm",dk:20,di:false,note:"LowFare: checked bag is a paid add-on."},"Finnair":{co:"55×40×23",ck:8,dc:"158 linear cm",dk:23,di:true,note:"Light fares: no free checked bag."},"Ryanair":{co:"40×20×25",ck:10,dc:"Priority = larger cabin bag",dk:20,di:false,note:"Only a small under-seat bag is free by default."},"easyJet":{co:"45×36×20",ck:null,dc:"Hold bag optional",dk:23,di:false,note:"No weight limit on cabin bag if under seat."},"Wizz Air":{co:"40×30×20",ck:10,dc:"Larger bag optional",dk:20,di:false,note:"Only small personal item free by default."},"Lufthansa":{co:"55×40×23",ck:8,dc:"158 linear cm",dk:23,di:true,note:"Economy Light: no free checked bag."},"KLM":{co:"55×35×25",ck:12,dc:"158 linear cm",dk:23,di:true,note:"Light fares: no free checked bag."},"Air France":{co:"55×35×25",ck:12,dc:"158 linear cm",dk:23,di:true,note:"Light fares: no free checked bag."},"British Airways":{co:"56×45×25",ck:23,dc:"90×75×43 (approx)",dk:23,di:true,note:"Basic fares on some routes: cabin bag only."},"Air China":{co:"55×40×20",ck:5,dc:"158 linear cm",dk:23,di:true,note:"Economy: 1 free checked bag on most routes."},"ANA":{co:"55×40×25",ck:10,dc:"158 linear cm",dk:23,di:true,note:""},"JAL":{co:"55×40×25",ck:10,dc:"158 linear cm",dk:23,di:true,note:""},"Singapore Airlines":{co:"55×38×20",ck:7,dc:"158 linear cm",dk:23,di:true,note:""},"Emirates":{co:"55×38×22",ck:7,dc:"158 linear cm",dk:23,di:true,note:"Special Economy: reduced checked allowance."},"Qatar Airways":{co:"50×37×25",ck:7,dc:"158 linear cm",dk:23,di:true,note:""},"Turkish Airlines":{co:"55×40×23",ck:8,dc:"158 linear cm",dk:23,di:true,note:""},"Qantas":{co:"56×36×23",ck:7,dc:"158 linear cm",dk:23,di:true,note:""},"Cathay Pacific":{co:"56×36×23",ck:7,dc:"158 linear cm",dk:23,di:true,note:""},"American Airlines":{co:"56×36×23",ck:null,dc:"158 linear cm",dk:23,di:true,note:"Basic Economy: carry-on only on some fares."},"BA CityFlyer":{co:"56×45×25",ck:23,dc:"90×75×43 (approx)",dk:23,di:true,note:"Cabin bag weight counted with personal item."},"Eastern Airways":{co:"55×35×20",ck:10,dc:"Per-bag increments",dk:15,di:false,note:"Checked bags charged in 15kg increments."},"ITA Airways":{co:"55×35×25",ck:8,dc:"158 linear cm",dk:23,di:false,note:"Light fares: no free checked bag."},"Jet2":{co:"56×45×25",ck:10,dc:"Per-bag increments",dk:22,di:false,note:"Checked bag is a paid add-on."},"Loganair":{co:"Small personal item",ck:6,dc:"Per-bag increments",dk:22,di:true,note:""},"TUI":{co:"55×40×20",ck:10,dc:"Per-bag increments",dk:20,di:true,note:""},"Virgin Atlantic":{co:"56×36×23",ck:10,dc:"90×75×43",dk:23,di:false,note:"Economy Light: no free checked bag."},"Aer Lingus":{co:"55×40×24",ck:10,dc:"158 linear cm",dk:20,di:false,note:"Basic fares: checked bag is a paid add-on."},"United Airlines":{co:"55×35×23",ck:8,dc:"158 linear cm",dk:23,di:false,note:"Basic Economy: no free checked bag; Economy Plus and above included.",tiers:[{t:"Basic Economy",b:0,kg:23,fee:"$35–75"},{t:"Economy Plus/Full",b:1,kg:23,fee:"Free–$30"},{t:"Business/First",b:2,kg:32,fee:"Included"}]},
-"Aeroflot":{co:null,ck:null,dc:"80 in / 203 cm linear",dk:23,di:false,note:"Fees/tiers vary by fare class.",tiers:[{t:"Lite/Promo Lite",b:0,kg:23,fee:"$39"},{t:"Classic/Comfort",b:1,kg:23,fee:"Included"},{t:"Business",b:1,kg:32,fee:"Included (2 on Flex)"}]},
-"AeroMexico":{co:null,ck:null,dc:"158 linear cm",dk:25,di:false,note:"Allowance is route-dependent.",tiers:[{t:"Basic/Classic",b:1,kg:25,fee:"$30–145"},{t:"Premier/Premier Light",b:2,kg:32,fee:"Included"}]},
-"Air Canada":{co:null,ck:null,dc:"158 linear cm",dk:23,di:false,note:"Fees/tiers vary by fare class.",tiers:[{t:"Basic/Standard",b:1,kg:23,fee:"$35"},{t:"Economy Flex",b:1,kg:23,fee:"Included"},{t:"Business",b:2,kg:32,fee:"Included"}]},
-"Air Europa Líneas Aéreas":{co:null,ck:null,dc:"158 linear cm",dk:23,di:false,note:"Allowance varies by route.",tiers:[{t:"Economy Lite",b:0,kg:23,fee:"Varies"},{t:"Economy/Premium Standard",b:1,kg:23,fee:"Included"},{t:"Business",b:2,kg:32,fee:"Included"}]},
-"Air India":{co:null,ck:null,dc:"158 linear cm",dk:23,di:true,note:"Allowance varies by route (weight vs. piece concept).",tiers:[{t:"Economy",b:2,kg:23,fee:"Included"},{t:"Business/First",b:2,kg:32,fee:"Included"}]},
-"Air New Zealand":{co:null,ck:null,dc:"158 linear cm",dk:23,di:true,note:"",tiers:[{t:"Seat+bag/Economy/Flexichange",b:1,kg:23,fee:"Included"},{t:"Premium Economy",b:2,kg:23,fee:"Included"},{t:"Business Premier",b:3,kg:32,fee:"Included"}]},
-"Allegiant Air":{co:null,ck:null,dc:"80 in / 203 cm linear",dk:22,di:false,note:"No free checked bag on any fare.",tiers:[{t:"Main Cabin",b:0,kg:22,fee:"$15–75"}]},
-"Asiana Airlines":{co:null,ck:null,dc:"158 linear cm",dk:23,di:true,note:"",tiers:[{t:"Economy",b:1,kg:23,fee:"Included"},{t:"Business",b:2,kg:32,fee:"Included"}]},
-"Avianca":{co:null,ck:null,dc:"158 linear cm",dk:23,di:false,note:"",tiers:[{t:"XS/S",b:0,kg:23,fee:"Varies"},{t:"M/L",b:1,kg:23,fee:"Included"},{t:"XXL",b:2,kg:32,fee:"Included"}]},
-"Cape Air":{co:null,ck:null,dc:"158 linear cm",dk:23,di:false,note:"No free checked bag.",tiers:[{t:"Main Cabin",b:0,kg:23,fee:"$30–110"}]},
-"Caribbean Airlines":{co:null,ck:null,dc:"158 linear cm",dk:23,di:false,note:"",tiers:[{t:"Lite",b:0,kg:23,fee:"$30"},{t:"Classic/Flex",b:1,kg:23,fee:"Included"},{t:"Biz/Biz Flex",b:3,kg:32,fee:"Included"}]},
-"China Eastern":{co:null,ck:null,dc:"158 linear cm",dk:23,di:false,note:"Allowance is route-dependent.",tiers:[{t:"Basic Economy",b:1,kg:23,fee:"Included where offered"},{t:"Standard/Premium Economy",b:2,kg:23,fee:"Included"},{t:"Business/First",b:2,kg:32,fee:"Included"}]},
-"China Southern":{co:null,ck:null,dc:"158 linear cm",dk:23,di:true,note:"Allowance is route-dependent.",tiers:[{t:"Economy/Premium Economy",b:2,kg:23,fee:"Included"},{t:"Business/First",b:2,kg:32,fee:"Included"}]},
-"Copa Airlines":{co:null,ck:null,dc:"158 linear cm",dk:23,di:false,note:"",tiers:[{t:"Basic",b:0,kg:23,fee:"$30–40"},{t:"Promo/Classic/Full",b:1,kg:23,fee:"Included"},{t:"Business",b:2,kg:32,fee:"Included"}]},
-"Delta Air Lines":{co:null,ck:null,dc:"158 linear cm",dk:23,di:false,note:"",tiers:[{t:"Basic/Main/Comfort+",b:0,kg:23,fee:"$35–75"},{t:"Delta One/Premium Select/First",b:2,kg:32,fee:"Included"}]},
-"EL AL":{co:null,ck:null,dc:"158 linear cm",dk:23,di:false,note:"",tiers:[{t:"Economy Lite",b:0,kg:23,fee:"$90 at airport"},{t:"Economy Classic/Flex",b:1,kg:23,fee:"Included"},{t:"Business",b:1,kg:32,fee:"Included"}]},
-"Etihad Airways":{co:null,ck:null,dc:"81 in / 207 cm linear",dk:23,di:false,note:"Weight concept on many routes; varies widely.",tiers:[{t:"Economy Sale/Value",b:2,kg:23,fee:"Included (piece routes)"},{t:"Economy Choice/ChoicePlus",b:2,kg:23,fee:"Included"},{t:"Business",b:2,kg:32,fee:"Included"}]},
-"Eurowings":{co:null,ck:null,dc:"158 linear cm",dk:23,di:false,note:"",tiers:[{t:"Basic",b:0,kg:23,fee:"From €17"},{t:"Smart",b:1,kg:23,fee:"Included"},{t:"BIZclass",b:2,kg:32,fee:"Included"}]},
-"EVA Air":{co:null,ck:null,dc:"158 linear cm",dk:23,di:true,note:"",tiers:[{t:"Economy Discount",b:1,kg:23,fee:"Included"},{t:"Economy Basic/Standard/Up",b:2,kg:23,fee:"Included"},{t:"Business/Premium Laurel",b:2,kg:32,fee:"Included"}]},
-"Garuda Airlines":{co:null,ck:null,dc:"158 linear cm",dk:23,di:true,note:"Allowance is route-dependent.",tiers:[{t:"Economy",b:2,kg:23,fee:"Included (US routes)"},{t:"Business/First",b:2,kg:32,fee:"Included"}]},
-"Hainan Airlines":{co:null,ck:null,dc:"158 linear cm",dk:23,di:true,note:"Allowance is route-dependent.",tiers:[{t:"Economy",b:1,kg:23,fee:"Included"},{t:"Business",b:2,kg:32,fee:"Included"}]},
-"Hawaiian Airlines":{co:null,ck:null,dc:"157 cm linear",dk:23,di:false,note:"",tiers:[{t:"Main Cabin",b:0,kg:23,fee:"$30–40"},{t:"First/International Fares",b:2,kg:23,fee:"Included"}]},
-"Icelandair":{co:null,ck:null,dc:"158 linear cm",dk:23,di:false,note:"",tiers:[{t:"Economy Light",b:0,kg:23,fee:"$32–189"},{t:"Economy Standard/Flex",b:1,kg:23,fee:"Included"},{t:"Saga Premium/Flex",b:2,kg:32,fee:"Included"}]},
-"JetBlue Airways":{co:null,ck:null,dc:"158 linear cm",dk:23,di:false,note:"Fee varies by route (domestic vs. transatlantic).",tiers:[{t:"Blue Basic/Blue/Blue Extra",b:0,kg:23,fee:"$35–70"},{t:"Blue Plus/Mint/Mosaic",b:1,kg:23,fee:"Included"}]},
-"Korean Air":{co:null,ck:null,dc:"158 linear cm",dk:23,di:true,note:"Allowance is route-dependent.",tiers:[{t:"Economy",b:2,kg:23,fee:"Included"},{t:"Prestige",b:2,kg:32,fee:"Included"},{t:"First",b:3,kg:32,fee:"Included"}]},
-"Kuwait Airways":{co:null,ck:null,dc:"158 linear cm",dk:23,di:true,note:"",tiers:[{t:"Economy",b:2,kg:23,fee:"Included"},{t:"Business",b:2,kg:32,fee:"Included"},{t:"First",b:3,kg:32,fee:"Included"}]},
-"Norwegian Air":{co:null,ck:null,dc:"118 in / 300 cm linear",dk:23,di:false,note:"",tiers:[{t:"LowFare",b:0,kg:23,fee:"$16–130"},{t:"LowFare+",b:1,kg:23,fee:"Included"},{t:"Flex/Premium",b:2,kg:32,fee:"Included"}]},
-"Southwest Airlines":{co:null,ck:null,dc:"158 linear cm",dk:23,di:true,note:"2 free checked bags on every fare.",tiers:[{t:"Main Cabin (all fares)",b:2,kg:23,fee:"Included"}]},
-"Sun Country Airlines":{co:null,ck:null,dc:"158 linear cm",dk:23,di:false,note:"No free checked bag.",tiers:[{t:"Main Cabin",b:0,kg:23,fee:"Varies by route"}]},
-"Spirit Airlines":{co:null,ck:null,dc:"158 linear cm",dk:18,di:false,note:"",tiers:[{t:"Value/Premium Economy",b:0,kg:18,fee:"$54–99"},{t:"First",b:1,kg:18,fee:"Included"}]},
-"Swiss International Airlines":{co:null,ck:null,dc:"158 linear cm",dk:23,di:false,note:"",tiers:[{t:"Light",b:0,kg:23,fee:"$20–105"},{t:"Classic/Flex",b:1,kg:23,fee:"Included"},{t:"Business/First",b:2,kg:32,fee:"Included"}]},
-"TAP Air Portugal":{co:null,ck:null,dc:"158 linear cm",dk:23,di:false,note:"",tiers:[{t:"Discount",b:0,kg:23,fee:"$37–215"},{t:"Basic/Classic/Plus",b:1,kg:23,fee:"Included"},{t:"Executive/Top Executive",b:2,kg:32,fee:"Included"}]},
-"Thai Airways":{co:null,ck:null,dc:"No size restriction",dk:23,di:true,note:"Allowance is route-dependent (weight concept).",tiers:[{t:"Economy",b:0,kg:23,fee:"Included (weight-based)"},{t:"Royal Silk/Royal First",b:3,kg:32,fee:"Included"}]},
-"VIVA Aerobus":{co:null,ck:null,dc:"158 linear cm",dk:25,di:false,note:"",tiers:[{t:"Zero/Light",b:0,kg:25,fee:"$28–110"},{t:"Smart",b:1,kg:25,fee:"Included"}]},
-"Volaris":{co:null,ck:null,dc:"158 linear cm",dk:25,di:false,note:"",tiers:[{t:"Zero/Basic",b:0,kg:25,fee:"$48–300"},{t:"Plus",b:1,kg:25,fee:"Included"}]},
-"WestJet":{co:null,ck:null,dc:"157 cm linear",dk:23,di:false,note:"",tiers:[{t:"Basic/Econo/Member Exclusive",b:0,kg:23,fee:"$35–113"},{t:"Econo Flex",b:1,kg:23,fee:"Included"},{t:"Premium/Business",b:2,kg:32,fee:"Included"}]}
-};
-
-var EMERGENCY={DK:{name:"Denmark",police:"114",fire:"112",ambulance:"112",embassy_hint:"Find DK embassies at um.dk"},SE:{name:"Sweden",police:"114",fire:"112",ambulance:"112"},NO:{name:"Norway",police:"112",fire:"110",ambulance:"113"},FI:{name:"Finland",police:"112",fire:"112",ambulance:"112"},DE:{name:"Germany",police:"110",fire:"112",ambulance:"112"},FR:{name:"France",police:"17",fire:"18",ambulance:"15"},GB:{name:"United Kingdom",police:"999",fire:"999",ambulance:"999"},IT:{name:"Italy",police:"113",fire:"115",ambulance:"118"},ES:{name:"Spain",police:"091",fire:"080",ambulance:"061"},NL:{name:"Netherlands",police:"112",fire:"112",ambulance:"112"},PT:{name:"Portugal",police:"112",fire:"112",ambulance:"112"},CH:{name:"Switzerland",police:"117",fire:"118",ambulance:"144"},AT:{name:"Austria",police:"133",fire:"122",ambulance:"144"},BE:{name:"Belgium",police:"101",fire:"100",ambulance:"100"},PL:{name:"Poland",police:"112",fire:"998",ambulance:"999"},CZ:{name:"Czechia",police:"158",fire:"150",ambulance:"155"},HU:{name:"Hungary",police:"107",fire:"105",ambulance:"104"},RO:{name:"Romania",police:"112",fire:"112",ambulance:"112"},GR:{name:"Greece",police:"100",fire:"199",ambulance:"166"},HR:{name:"Croatia",police:"192",fire:"193",ambulance:"194"},US:{name:"United States",police:"911",fire:"911",ambulance:"911"},CA:{name:"Canada",police:"911",fire:"911",ambulance:"911"},MX:{name:"Mexico",police:"911",fire:"911",ambulance:"911"},BR:{name:"Brazil",police:"190",fire:"193",ambulance:"192"},AR:{name:"Argentina",police:"101",fire:"100",ambulance:"107"},JP:{name:"Japan",police:"110",fire:"119",ambulance:"119",embassy_hint:"Your country's embassy in Tokyo: search 'embassy Tokyo [country]'"},CN:{name:"China",police:"110",fire:"119",ambulance:"120",embassy_hint:"Emergency hotline for foreigners: 12348"},KR:{name:"South Korea",police:"112",fire:"119",ambulance:"119",embassy_hint:"Tourist helpline: 1330 (24h, English)"},TH:{name:"Thailand",police:"191",fire:"199",ambulance:"1669",embassy_hint:"Tourist police: 1155"},SG:{name:"Singapore",police:"999",fire:"995",ambulance:"995"},MY:{name:"Malaysia",police:"999",fire:"994",ambulance:"999"},ID:{name:"Indonesia",police:"110",fire:"113",ambulance:"118"},VN:{name:"Vietnam",police:"113",fire:"114",ambulance:"115"},PH:{name:"Philippines",police:"911",fire:"911",ambulance:"911"},IN:{name:"India",police:"100",fire:"101",ambulance:"102"},NP:{name:"Nepal",police:"100",fire:"101",ambulance:"102"},AU:{name:"Australia",police:"000",fire:"000",ambulance:"000"},NZ:{name:"New Zealand",police:"111",fire:"111",ambulance:"111"},AE:{name:"UAE",police:"999",fire:"997",ambulance:"998"},TR:{name:"Turkey",police:"155",fire:"110",ambulance:"112"},EG:{name:"Egypt",police:"122",fire:"180",ambulance:"123"},ZA:{name:"South Africa",police:"10111",fire:"10177",ambulance:"10177"},KE:{name:"Kenya",police:"999",fire:"999",ambulance:"999"},MA:{name:"Morocco",police:"19",fire:"15",ambulance:"15"},MN:{name:"Mongolia",police:"102",fire:"101",ambulance:"103"}};
+// Curated reference tables, loaded once from GET /reference-data. The data and
+// its field docs live in server/countries.js, duty-free.js, airline-baggage.js
+// and emergency.js. Empty until loadReferenceData() resolves.
+var COUNTRIES={},DUTY_FREE={},AIRLINES={},EMERGENCY={};
 
 var pending={},reqCounter=0,tripId=null,tripStart=null,tripEnd=null;
 // tripStart/tripEnd above are the *effective* dates (manual override if set,
@@ -1185,7 +1147,32 @@ function switchTab(t){
     document.getElementById('tab-'+n).classList.toggle('active',n===t);
   });
   if(t==='apps')loadTools();
+  var tabEl=document.getElementById('tab-'+t);if(tabEl&&tabEl.scrollIntoView)tabEl.scrollIntoView({block:'nearest',inline:'nearest'});
+  // The inputs are prefilled from the trip, so load once instead of waiting for a click.
+  if(t==='holidays')autoRunOnce('holidays','hol-btn',function(){return document.getElementById('val-hol').value;});
+  if(t==='weather')autoRunOnce('weather','wx-btn',function(){return document.getElementById('wx-city').value.trim()&&document.getElementById('val-wx').value;});
   rh();
+}
+var autoRan={};
+// Tab row scrolls sideways: a vertical mouse wheel over it scrolls it, and
+// an edge fades while tabs remain out of view on that side.
+(function(){
+  var tabs=document.querySelector('.tabs');if(!tabs)return;
+  function updateTabsFade(){
+    tabs.classList.toggle('more-left',tabs.scrollLeft>2);
+    tabs.classList.toggle('more-right',tabs.scrollLeft+tabs.clientWidth<tabs.scrollWidth-2);
+  }
+  tabs.addEventListener('scroll',updateTabsFade);
+  window.addEventListener('resize',updateTabsFade);
+  tabs.addEventListener('wheel',function(e){
+    if(!e.deltaY||Math.abs(e.deltaX)>Math.abs(e.deltaY)||tabs.scrollWidth<=tabs.clientWidth)return;
+    tabs.scrollLeft+=e.deltaY;e.preventDefault();
+  },{passive:false});
+  updateTabsFade();
+})();
+function autoRunOnce(key,btnId,ready){
+  if(autoRan[key]||!ready())return;
+  autoRan[key]=true;document.getElementById(btnId).click();
 }
 
 // ══ Apps & Tips ══
@@ -1413,6 +1400,7 @@ async function loadBriefings(){
         renderOverview(ot,data.overview,data.name);
         if(data.transport)renderTransport(ot,data.transport);
         if(data.food)renderFood(ot,data.food);
+        var note=document.createElement('div');note.className='b-gen-note';note.textContent='Curated reference data — always verify current conditions before travel.';ot.appendChild(note);
       } else ot.innerHTML=curatedMsg;
     }
     // Health, Safety, Culture, and Connectivity always render even with no
@@ -1427,9 +1415,16 @@ async function loadBriefings(){
   rh();
 }
 
+// Transport and food cards join the overview's grid so all of a country's
+// cards pack into one masonry layout.
+function briefingGridIn(el){
+  var grid=el.querySelector('.briefing-grid');
+  if(!grid){grid=document.createElement('div');grid.className='briefing-grid';el.appendChild(grid);}
+  return grid;
+}
 function renderTransport(el,d){
   if(!d)return;
-  var grid=document.createElement('div');grid.className='briefing-grid';
+  var grid=briefingGridIn(el);
   if(d.gettingAround){
     var c=bcard('Getting around','MODES & TYPICAL USE');
     d.gettingAround.forEach(function(o){
@@ -1444,12 +1439,11 @@ function renderTransport(el,d){
     var c=bcard('Airport arrivals','FROM THE AIRPORT');
     c.appendChild(blist(d.airportArrivals));grid.appendChild(c);
   }
-  el.appendChild(grid);
 }
 
 function renderFood(el,d){
   if(!d)return;
-  var grid=document.createElement('div');grid.className='briefing-grid';
+  var grid=briefingGridIn(el);
   if(d.mustTry){
     var c=bcard('Must try','LOCAL HIGHLIGHTS');
     c.appendChild(blist(d.mustTry));grid.appendChild(c);
@@ -1459,7 +1453,6 @@ function renderFood(el,d){
     var b=document.createElement('div');b.className='b-card-body';b.textContent=d.dietary;c.appendChild(b);
     grid.appendChild(c);
   }
-  el.appendChild(grid);
 }
 
 function bcard(title,subtitle){
@@ -1496,7 +1489,6 @@ function renderOverview(el,d,name){
     c.appendChild(blist(d.headsUp,true));grid.appendChild(c);
   }
   el.appendChild(grid);
-  var note=document.createElement('div');note.className='b-gen-note';note.textContent='Curated reference data — always verify current conditions before travel.';el.appendChild(note);
 }
 
 async function loadHazards(cc,targetEl){
@@ -1747,7 +1739,7 @@ function renderHero(data){
       setDD('dest',c.countryCode);
       setDD('hol',c.countryCode);
       setDD('wx',c.countryCode);
-      if(c.name)document.getElementById('wx-city').value=c.name;
+      if(c.city)document.getElementById('wx-city').value=c.city;
       if(dutyCountries.indexOf(c.countryCode)===-1)addDutyCountry(c.countryCode);
       if(briefingCountries.indexOf(c.countryCode)===-1)addBriefingCountry(c.countryCode);
     });
@@ -1992,7 +1984,6 @@ function renderDutyAllowances(){
         row.appendChild(l);row.appendChild(v);items.appendChild(row);
       });
       if(info.note){var n=document.createElement('div');n.className='a-note';n.textContent=info.note;items.appendChild(n);}
-      var staleNote=document.createElement('div');staleNote.className='a-note';staleNote.textContent='Reference figures, not pulled live — cross-check against the "Free to import" data below before travel.';items.appendChild(staleNote);
       card.appendChild(items);
     }else{
       var na=document.createElement('div');na.className='status-text';na.textContent='No curated allowance data yet — showing live customs data below.';card.appendChild(na);
@@ -2035,29 +2026,27 @@ function addDutyCountry(cc){if(!cc||dutyCountries.indexOf(cc)!==-1)return;persis
 function removeDutyCountry(cc){persistDutyCountries(dutyCountries.filter(function(c){return c!==cc;}));}
 document.getElementById('duty-add-btn').addEventListener('click',function(){var cc=document.getElementById('val-duty-add').value;if(cc)addDutyCountry(cc);});
 
-// Map IATA codes to our curated limits data
-var AIRLINES_BY_IATA={
-  'SK':AIRLINES['SAS'],'W6':AIRLINES['Wizz Air'],'WZ':AIRLINES['Wizz Air'],
-  'FR':AIRLINES['Ryanair'],'U2':AIRLINES['easyJet'],'DY':AIRLINES['Norwegian'],
-  'LH':AIRLINES['Lufthansa'],'KL':AIRLINES['KLM'],'AF':AIRLINES['Air France'],
-  'BA':AIRLINES['British Airways'],'CA':AIRLINES['Air China'],
-  'NH':AIRLINES['ANA'],'JL':AIRLINES['JAL'],'SQ':AIRLINES['Singapore Airlines'],
-  'EK':AIRLINES['Emirates'],'QR':AIRLINES['Qatar Airways'],
-  'TK':AIRLINES['Turkish Airlines'],'QF':AIRLINES['Qantas'],'CX':AIRLINES['Cathay Pacific']
-};
-var AIRLINE_CANONICAL_NAMES={
-  'Scandinavian Airlines System':AIRLINES['SAS'],
-  'SAS Braathens':AIRLINES['SAS'],
-  'Wizz Air Hungary':AIRLINES['Wizz Air'],
-  'Wizz Air Ukraine':AIRLINES['Wizz Air'],
-  'All Nippon Airways':AIRLINES['ANA'],
-  'Japan Airlines':AIRLINES['JAL'],
-  'easyJet Airline':AIRLINES['easyJet'],
-  'Wizzair':AIRLINES['Wizz Air'],
-  'AIR CHINA':AIRLINES['Air China'],
-  'Delta':AIRLINES['Delta Air Lines'],
-  'Delta Airlines':AIRLINES['Delta Air Lines']
-};
+// Lookups from each airline entry's iata/aliases fields, rebuilt when reference data loads.
+var AIRLINES_BY_IATA={},AIRLINE_CANONICAL_NAMES={};
+function indexAirlines(){
+  AIRLINES_BY_IATA={};AIRLINE_CANONICAL_NAMES={};
+  Object.keys(AIRLINES).forEach(function(name){
+    var a=AIRLINES[name];
+    (a.iata||[]).forEach(function(code){AIRLINES_BY_IATA[code]=a;});
+    (a.aliases||[]).forEach(function(alias){AIRLINE_CANONICAL_NAMES[alias]=a;});
+  });
+}
+var referenceDataPromise=null;
+function loadReferenceData(){
+  if(!referenceDataPromise){
+    referenceDataPromise=invoke('/reference-data','GET').then(function(d){
+      if(!d||d.error)throw new Error((d&&d.error)||'no data');
+      COUNTRIES=d.countries||{};DUTY_FREE=d.dutyFree||{};AIRLINES=d.airlines||{};EMERGENCY=d.emergency||{};
+      indexAirlines();
+    }).catch(function(e){referenceDataPromise=null;throw e;});
+  }
+  return referenceDataPromise;
+}
 function getAirlineInfo(name,iata){
   if(!name)return null;
   if(AIRLINES[name])return AIRLINES[name];
@@ -2185,23 +2174,22 @@ function renderLuggageEntries(){
     header.appendChild(left);header.appendChild(rem);card.appendChild(header);
     if(info){
       var list=document.createElement('div');list.className='limits-list';
-      [['Carry-on size',info.co],['Carry-on weight',info.ck?info.ck+' kg':'No limit'],['Checked size',info.dc],['Checked bag',info.dk+' kg'+(info.di?' (included)':' (add-on)')]].forEach(function(pair){
+      [['Carry-on size',info.carryOnSize],['Carry-on weight',info.carryOnKg?info.carryOnKg+' kg':'No limit'],['Checked size',info.checkedSize],['Checked bag',info.checkedKg+' kg'+(info.checkedIncluded?' (included)':' (add-on)')]].forEach(function(pair){
         var row=document.createElement('div');row.className='l-row';
         var l=document.createElement('span');l.className='l-lbl';l.textContent=pair[0];
         var v=document.createElement('span');v.className='l-val';v.textContent=pair[1];
         row.appendChild(l);row.appendChild(v);list.appendChild(row);
       });
       if(info.note){var n=document.createElement('div');n.className='fare-note';n.textContent=info.note;list.appendChild(n);}
-      var staleNote=document.createElement('div');staleNote.className='fare-note';staleNote.textContent='Reference figures, not pulled live — always confirm on the airline\'s own site before departure.';list.appendChild(staleNote);
       card.appendChild(list);
       if(Array.isArray(info.tiers)&&info.tiers.length){
         var tierWrap=document.createElement('div');tierWrap.className='fare-tiers';
         var tierTitle=document.createElement('div');tierTitle.className='fare-tiers-title';tierTitle.textContent='Checked bag by fare type';tierWrap.appendChild(tierTitle);
         info.tiers.forEach(function(tier){
           var trow=document.createElement('div');trow.className='l-row';
-          var tl=document.createElement('span');tl.className='l-lbl';tl.textContent=tier.t;
-          var bagWord=tier.b===1?'bag':'bags';
-          var tv=document.createElement('span');tv.className='l-val';tv.textContent=tier.b+' '+bagWord+(tier.b?' × '+tier.kg+' kg':'')+' — '+tier.fee;
+          var tl=document.createElement('span');tl.className='l-lbl';tl.textContent=tier.fare;
+          var bagWord=tier.bags===1?'bag':'bags';
+          var tv=document.createElement('span');tv.className='l-val';tv.textContent=tier.bags+' '+bagWord+(tier.bags?' × '+tier.kg+' kg':'')+' — '+tier.fee;
           trow.appendChild(tl);trow.appendChild(tv);tierWrap.appendChild(trow);
         });
         card.appendChild(tierWrap);
@@ -2215,10 +2203,10 @@ function renderLuggageSummary(){
   var el=document.getElementById('lg-summary');el.innerHTML='';
   var withInfo=luggageEntries.map(function(e){return getAirlineInfo(e.airline,e.iata);}).filter(Boolean);
   if(withInfo.length<2){rh();return;}
-  var cw=withInfo.map(function(i){return i.ck;}).filter(function(w){return w!=null;});
+  var cw=withInfo.map(function(i){return i.carryOnKg;}).filter(function(w){return w!=null;});
   var minCW=cw.length?Math.min.apply(null,cw):null;
-  var minDW=Math.min.apply(null,withInfo.map(function(i){return i.dk;}));
-  var anyNoDI=withInfo.some(function(i){return!i.di;});
+  var minDW=Math.min.apply(null,withInfo.map(function(i){return i.checkedKg;}));
+  var anyNoDI=withInfo.some(function(i){return!i.checkedIncluded;});
   var card=document.createElement('div');card.className='summary-card';
   var title=document.createElement('div');title.className='summary-title';title.textContent='Group limit — pack to the strictest:';card.appendChild(title);
   var items=[];
@@ -2435,6 +2423,9 @@ async function onContext(ctx){
   tripId=ctx.tripId;
   var initFailures=[];
 
+  // ── 0. Curated reference tables (country names, duty-free, airlines, emergency)
+  try{await loadReferenceData();}catch(_e){initFailures.push('reference data');}
+
   // ── 1. Trip context (dates + countries) ───────────────────────────────────
   try{
     var d=await invoke('/trip-context?tripId='+tripId,'GET');
@@ -2451,7 +2442,8 @@ async function onContext(ctx){
   if(detectedCountries.length){
     var first=detectedCountries[0];
     setDD('dest',first.countryCode);setDD('hol',first.countryCode);setDD('wx',first.countryCode);
-    if(first.name)document.getElementById('wx-city').value=first.name;
+    var firstCity=detectedCountries.filter(function(c){return c.city;})[0];
+    if(firstCity){document.getElementById('wx-city').value=firstCity.city;setDD('wx',firstCity.countryCode);}
     setDD('ai-country',first.countryCode);
   }
   updateVisaMultiBtn();

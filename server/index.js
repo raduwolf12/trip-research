@@ -235,7 +235,8 @@ function shiftYears(isoDate, n) {
 // - 'lastYear': trip is further out — the same dates one year earlier from the
 //   archive, as a 'typical weather' guide (capped at 31 days)
 function weatherWindow(startDate, endDate, today) {
-  const maxForecastDate = addDays(today, 16)
+  // 16 forecast days counting today, so the last one is today + 15.
+  const maxForecastDate = addDays(today, 15)
   const start = startDate || today
   if (start < today) {
     const end = endDate || today
@@ -269,8 +270,11 @@ async function fetchWeather(lat, lon, win, timezone) {
     10000
   )
   if (!res.ok) {
+    // Open-Meteo errors are JSON like {"error":true,"reason":"..."}; show just the reason.
     const body = await res.text().catch(() => '')
-    throw new Error(`Open-Meteo returned ${res.status}${body ? ': ' + body.slice(0, 200) : ''}`)
+    let reason = ''
+    try { reason = JSON.parse(body).reason || '' } catch (_e) { reason = body.slice(0, 200) }
+    throw new Error(`Weather service error (${res.status})${reason ? ': ' + reason : ''}`)
   }
   return await res.json()
 }
@@ -369,16 +373,24 @@ async function getAirportCountries() {
     const json = await res.json()
     const byIata = {}
     for (const a of Object.values(json)) {
-      if (a && a.iata && a.country) byIata[String(a.iata).toUpperCase()] = String(a.country).toUpperCase()
+      if (a && a.iata && a.country) byIata[String(a.iata).toUpperCase()] = { country: String(a.country).toUpperCase(), city: a.city || null }
     }
     return byIata
   })
 }
 
-async function airportCountry(iata) {
+// { country, city } for an IATA code. Hubs in IATA_TO_COUNTRY never wait for
+// the download: they use the dataset only if it is already cached (for the
+// city), so a cold start or a failed fetch still resolves them instantly.
+async function airportInfo(iata) {
   const code = String(iata).trim().toUpperCase()
-  if (IATA_TO_COUNTRY[code]) return IATA_TO_COUNTRY[code]
-  try { return (await getAirportCountries())[code] || null } catch (_e) { return null }
+  const hubCountry = IATA_TO_COUNTRY[code]
+  let fromDataset = cache.get('airports-iata')?.value?.[code] || null
+  if (!hubCountry && !fromDataset) {
+    try { fromDataset = (await getAirportCountries())[code] || null } catch (_e) {}
+  }
+  const country = hubCountry || fromDataset?.country || null
+  return country ? { country, city: fromDataset?.city || null } : null
 }
 
 const IATA_TO_COUNTRY = {
@@ -768,11 +780,16 @@ async function getTraveldocAdvisory(kind, countryCode) {
 
 // ── Electricity/plug override (manual IEC data — see data/electric-plugs.js) ─
 const { ELECTRIC_PLUGS, PLUG_TYPE_LETTERS, PLUG_TYPES_LETTERS_PICS } = require('./electric-plugs.js')
+// Curated reference data the client shows; served as one bundle by GET /reference-data.
+const { COUNTRIES } = require('./countries.js')
+const { DUTY_FREE } = require('./duty-free.js')
+const { AIRLINE_BAGGAGE } = require('./airline-baggage.js')
+const { EMERGENCY } = require('./emergency.js')
 
 // ── Country name → ISO2, offline ─────────────────────────────────────────────
 // Lets /trip-context resolve "…, Japan" style location strings without a
-// throttled Nominatim call. Names come from the IEC labels in electric-plugs.js,
-// plus common short forms those labels don't use.
+// throttled Nominatim call. Names come from countries.js and the IEC labels in
+// electric-plugs.js, plus common short forms neither uses.
 function normalizeCountryName(name) {
   return String(name).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
     .replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim()
@@ -780,6 +797,9 @@ function normalizeCountryName(name) {
 const COUNTRY_NAME_TO_ISO2 = {}
 for (const [code, entry] of Object.entries(ELECTRIC_PLUGS)) {
   if (entry.label) COUNTRY_NAME_TO_ISO2[normalizeCountryName(entry.label)] = code
+}
+for (const [code, name] of Object.entries(COUNTRIES)) {
+  COUNTRY_NAME_TO_ISO2[normalizeCountryName(name)] = code
 }
 Object.assign(COUNTRY_NAME_TO_ISO2, {
   'usa': 'US', 'united states of america': 'US', 'us': 'US',
@@ -971,18 +991,29 @@ module.exports = definePlugin({
           } catch (_e) {}
           // Also extract from reservations for transit countries not in places
           const reservations = await ctx.trips.getReservations(tripId)
+          const parseMeta = (r) => {
+            if (!r.metadata) return null
+            try { return typeof r.metadata === 'string' ? JSON.parse(r.metadata) : r.metadata } catch (_e) { return null }
+          }
+
+          // Home = departure country of the earliest flight. The return flight
+          // lands there, but it is not a destination, so flights into it are
+          // skipped. Sorted by reservation_time when present, else TREK's order.
+          const flights = (reservations || [])
+            .map((r) => ({ r, meta: parseMeta(r) }))
+            .filter((x) => x.meta?.departure_airport)
+            .sort((a, b) => String(a.r.reservation_time || '').localeCompare(String(b.r.reservation_time || '')))
+          const homeCountry = flights.length ? (await airportInfo(flights[0].meta.departure_airport))?.country || null : null
 
           for (const r of (reservations || [])) {
-            let meta = null
-            if (r.metadata) {
-              try { meta = typeof r.metadata === 'string' ? JSON.parse(r.metadata) : r.metadata } catch (_e) {}
-            }
+            const meta = parseMeta(r)
 
             // Strategy 1: flight arrival airport IATA → country
             if (meta?.arrival_airport) {
-              const cc = await airportCountry(meta.arrival_airport)
-              if (cc && !seen.has(cc)) {
-                seen.add(cc); detectedCountries.push({ countryCode: cc, name: meta.arrival_airport, source: 'flight' })
+              const info = await airportInfo(meta.arrival_airport)
+              const cc = info?.country
+              if (cc && cc !== homeCountry && !seen.has(cc)) {
+                seen.add(cc); detectedCountries.push({ countryCode: cc, name: meta.arrival_airport, city: info.city, source: 'flight' })
               }
             }
 
@@ -992,7 +1023,7 @@ module.exports = definePlugin({
                 const dest = typeof leg.to === 'object' && leg.to ? leg.to.name : leg.to
                 const localCc = typeof dest === 'string' ? countryCodeFromName(dest.split(',').pop()) : null
                 if (localCc) {
-                  if (!seen.has(localCc)) { seen.add(localCc); detectedCountries.push({ countryCode: localCc, name: dest, source: 'train' }) }
+                  if (!seen.has(localCc)) { seen.add(localCc); detectedCountries.push({ countryCode: localCc, name: dest, city: dest.split(',')[0].trim(), source: 'train' }) }
                 } else if (dest && typeof dest === 'string' && dest.length > 2 && liveGeoCallsLeft > 0) {
                   liveGeoCallsLeft--
                   try {
@@ -1000,7 +1031,7 @@ module.exports = definePlugin({
                     if (geo) {
                       const cc = await reverseGeocodeCountry(geo.lat, geo.lon)
                       if (cc && !seen.has(cc)) {
-                        seen.add(cc); detectedCountries.push({ countryCode: cc, name: dest, source: 'train' })
+                        seen.add(cc); detectedCountries.push({ countryCode: cc, name: dest, city: dest.split(',')[0].trim(), source: 'train' })
                       }
                     }
                   } catch (_e) {}
@@ -1023,10 +1054,14 @@ module.exports = definePlugin({
                 } catch (_e) {}
               }
               if (cc && !seen.has(cc)) {
-                seen.add(cc); detectedCountries.push({ countryCode: cc, name: r.title || countryPart, source: 'location' })
+                // "street, City, Country" → City
+                const city = parts.length >= 2 ? parts[parts.length - 2] : null
+                seen.add(cc); detectedCountries.push({ countryCode: cc, name: r.title || countryPart, city, source: 'location' })
               }
             }
           }
+          // A domestic trip only touches the home country: keep it then.
+          if (!detectedCountries.length && homeCountry) detectedCountries.push({ countryCode: homeCountry, name: null, city: null, source: 'flight' })
 
 
           return { title, startDate, endDate, currency, detectedCountries }
@@ -1141,7 +1176,7 @@ module.exports = definePlugin({
       async handler(req, ctx) {
         const city = (req.query.city || '').trim()
         const countryCode = (req.query.countryCode || '').toUpperCase()
-        const isDate = (v) => typeof v === 'string' && /^d{4}-d{2}-d{2}$/.test(v)
+        const isDate = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)
         const startDate = isDate(req.query.startDate) ? req.query.startDate : null
         const endDate = isDate(req.query.endDate) ? req.query.endDate : null
         const latParam = req.query.lat ? parseFloat(req.query.lat) : null
@@ -1482,6 +1517,19 @@ module.exports = definePlugin({
       async handler(req, ctx) {
         const { TOOL_CATEGORIES, COUNTRY_APPS } = require('./tips.js')
         return safeJson(200, { categories: TOOL_CATEGORIES, countryApps: COUNTRY_APPS })
+      },
+    },
+
+    // ── reference data: curated tables the client renders ────────────────────
+    // One bundle loaded once per page. This is the place to merge in live
+    // sources later; the client only depends on the shapes documented in each
+    // data file.
+    {
+      method: 'GET',
+      path: '/reference-data',
+      auth: true,
+      async handler() {
+        return safeJson(200, { countries: COUNTRIES, dutyFree: DUTY_FREE, airlines: AIRLINE_BAGGAGE, emergency: EMERGENCY })
       },
     },
 

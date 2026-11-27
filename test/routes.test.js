@@ -8,8 +8,9 @@ const { weatherWindow, countryCodeFromName } = plugin._testUtils
 test('weatherWindow picks forecast inside the 16-day window', () => {
   assert.deepEqual(weatherWindow('2026-12-01', '2026-12-05', '2026-11-27'),
     { mode: 'forecast', start: '2026-12-01', end: '2026-12-05' })
-  // end past the window is clipped to today + 16 days
-  assert.equal(weatherWindow('2026-12-01', '2026-12-30', '2026-11-27').end, '2026-12-13')
+  // Open-Meteo serves 16 days counting today, so the window ends at today + 15
+  assert.equal(weatherWindow('2026-12-01', '2026-12-30', '2026-11-27').end, '2026-12-12')
+  assert.equal(weatherWindow('2026-12-13', '2026-12-20', '2026-11-27').mode, 'lastYear')
 })
 
 test('weatherWindow uses recorded weather for a trip that already started', () => {
@@ -68,4 +69,50 @@ test('trip-context detects countries from airports and location strings without 
   })
   const res = JSON.parse((await d.route({ method: 'GET', path: '/trip-context' }, { query: { tripId: '9' } })).body)
   assert.deepEqual(res.detectedCountries.map((c) => [c.countryCode, c.source]), [['JP', 'flight'], ['KR', 'train'], ['TH', 'location']])
+  assert.deepEqual(res.detectedCountries.map((c) => c.city), [null, 'Busan', 'Bangkok'])
+})
+
+test('trip-context leaves out the home country the return flight lands in', async () => {
+  const d = driver({
+    10: {
+      members: [1],
+      data: { id: 10 },
+      places: [],
+      reservations: [
+        { id: 2, type: 'flight', reservation_time: '2027-01-10T09:00', metadata: { departure_airport: 'NRT', arrival_airport: 'CPH' } },
+        { id: 1, type: 'flight', reservation_time: '2027-01-01T09:00', metadata: { departure_airport: 'CPH', arrival_airport: 'NRT' } },
+      ],
+    },
+    11: {
+      members: [1],
+      data: { id: 11 },
+      places: [],
+      reservations: [{ id: 3, type: 'flight', metadata: { departure_airport: 'CPH', arrival_airport: 'AAL' } }],
+    },
+  })
+  const trip = JSON.parse((await d.route({ method: 'GET', path: '/trip-context' }, { query: { tripId: '10' } })).body)
+  assert.deepEqual(trip.detectedCountries.map((c) => c.countryCode), ['JP'])
+  // domestic trip: home is the only country, so it is kept
+  const domestic = JSON.parse((await d.route({ method: 'GET', path: '/trip-context' }, { query: { tripId: '11' } })).body)
+  assert.deepEqual(domestic.detectedCountries.map((c) => c.countryCode), ['DK'])
+})
+
+test('GET /weather asks Open-Meteo for the trip dates, not today', async () => {
+  const realFetch = global.fetch
+  const urls = []
+  global.fetch = async (url) => {
+    urls.push(String(url))
+    return new Response(JSON.stringify({ daily: { time: [], temperature_2m_max: [], temperature_2m_min: [], precipitation_sum: [], weather_code: [] } }), { status: 200 })
+  }
+  const inDays = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10)
+  try {
+    const d = driver({})
+    const res = JSON.parse((await d.route({ method: 'GET', path: '/weather' }, { query: { lat: '35.6', lon: '139.7', startDate: inDays(3), endDate: inDays(5) } })).body)
+    assert.ok(!res.error, res.error)
+    const q = new URL(urls[0]).searchParams
+    assert.equal(q.get('start_date'), inDays(3))
+    assert.equal(q.get('end_date'), inDays(5))
+  } finally {
+    global.fetch = realFetch
+  }
 })
