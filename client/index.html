@@ -1055,7 +1055,7 @@ body.trek-ui {
 
   <!-- ══ DUTY-FREE ══ -->
   <div class="pane" id="pane-duty">
-    <div class="disclaimer"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-3px;flex-shrink:0;"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg> <strong>General reference only.</strong> The summary figures are curated, not live; the "Free to import" breakdown under each country is fetched live. Allowances change and vary by residency and transport mode, so always verify with the destination's official customs authority.</div>
+    <div class="disclaimer"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-3px;flex-shrink:0;"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg> <strong>General reference only.</strong> Summary figures are hand-curated where we have them, otherwise summarised from the live "Free to import" breakdown shown under each country. Allowances change and vary by residency and transport mode, so always verify with the destination's official customs authority.</div>
     <div class="section-label" style="margin-top:0;">Countries on this trip</div>
     <div class="chip-wrap" id="duty-chips"></div>
     <div class="row">
@@ -1097,9 +1097,9 @@ body.trek-ui {
 
 <script>
 // Curated reference tables, loaded once from GET /reference-data. The data and
-// its field docs live in server/countries.js, duty-free.js, airline-baggage.js
-// and emergency.js. Empty until loadReferenceData() resolves.
-var COUNTRIES={},DUTY_FREE={},AIRLINES={},EMERGENCY={};
+// its field docs live in server/countries.js, duty-free.js and
+// airline-baggage.js. Empty until loadReferenceData() resolves.
+var COUNTRIES={},DUTY_FREE={},AIRLINES={};
 
 var pending={},reqCounter=0,tripId=null,tripStart=null,tripEnd=null;
 // tripStart/tripEnd above are the *effective* dates (manual override if set,
@@ -1977,16 +1977,12 @@ function renderDutyAllowances(){
 
     if(info){
       var items=document.createElement('div');items.className='allowance-items';
-      [['<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-3px;flex-shrink:0;"><path d="M8 22h8"/><path d="M7 10h10"/><path d="M12 15v7"/><path d="M12 15a5 5 0 0 0 5-5c0-2-.5-4-2-8H7c-1.5 4-2 6-2 8a5 5 0 0 0 5 5z"/></svg> Alcohol',info.alcohol],['<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-3px;flex-shrink:0;"><path d="M18 12H2v4h16"/><path d="M22 12v4"/><path d="M7 12v4"/><path d="M18 8c0-2.5-2-2.5-2-5"/></svg> Tobacco',info.tobacco],['<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-3px;flex-shrink:0;"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" x2="21" y1="6" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg> Goods value',info.goods],['<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-3px;flex-shrink:0;"><rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg> Cash',info.cash]].forEach(function(pair){
-        var row=document.createElement('div');row.className='a-row';
-        var l=document.createElement('div');l.className='a-lbl';l.innerHTML=pair[0];
-        var v=document.createElement('div');v.className='a-val';v.textContent=pair[1];
-        row.appendChild(l);row.appendChild(v);items.appendChild(row);
-      });
+      appendDutyRows(items,info);
       if(info.note){var n=document.createElement('div');n.className='a-note';n.textContent=info.note;items.appendChild(n);}
       card.appendChild(items);
     }else{
-      var na=document.createElement('div');na.className='status-text';na.textContent='No curated allowance data yet — showing live customs data below.';card.appendChild(na);
+      // Filled from the live breakdown's summary once it loads.
+      var summaryEl=document.createElement('div');summaryEl.className='allowance-items';summaryEl.innerHTML=skeletonRowsHtml(2);card.appendChild(summaryEl);
     }
 
     var liveWrap=document.createElement('div');liveWrap.className='a-live';
@@ -1995,12 +1991,31 @@ function renderDutyAllowances(){
     liveWrap.appendChild(liveTitle);liveWrap.appendChild(liveBody);card.appendChild(liveWrap);
 
     el.appendChild(card);
-    loadDutyFreeToImport(cc,liveBody);
+    loadDutyFreeToImport(cc,liveBody,info?null:summaryEl);
   });rh();
 }
-async function loadDutyFreeToImport(cc,targetEl){
+// Alcohol / Tobacco / Goods / Cash rows, skipping any field without a value.
+function appendDutyRows(container,vals){
+  [['<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-3px;flex-shrink:0;"><path d="M8 22h8"/><path d="M7 10h10"/><path d="M12 15v7"/><path d="M12 15a5 5 0 0 0 5-5c0-2-.5-4-2-8H7c-1.5 4-2 6-2 8a5 5 0 0 0 5 5z"/></svg> Alcohol',vals.alcohol],['<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-3px;flex-shrink:0;"><path d="M18 12H2v4h16"/><path d="M22 12v4"/><path d="M7 12v4"/><path d="M18 8c0-2.5-2-2.5-2-5"/></svg> Tobacco',vals.tobacco],['<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-3px;flex-shrink:0;"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" x2="21" y1="6" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg> Goods value',vals.goods],['<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-3px;flex-shrink:0;"><rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg> Cash',vals.cash]].forEach(function(pair){
+    if(!pair[1])return;
+    var row=document.createElement('div');row.className='a-row';
+    var l=document.createElement('div');l.className='a-lbl';l.innerHTML=pair[0];
+    var v=document.createElement('div');v.className='a-val';v.textContent=pair[1];
+    row.appendChild(l);row.appendChild(v);container.appendChild(row);
+  });
+}
+async function loadDutyFreeToImport(cc,targetEl,summaryEl){
   try{
     var data=await invoke('/travel-customs?country='+encodeURIComponent(cc),'GET');
+    if(summaryEl){
+      summaryEl.innerHTML='';
+      if(data&&data.summary){
+        appendDutyRows(summaryEl,data.summary);
+        var sn=document.createElement('div');sn.className='a-note';
+        sn.textContent='Summarised from the live breakdown below'+(data.summary.context?' ('+data.summary.context+')':'')+'.';
+        summaryEl.appendChild(sn);
+      }else summaryEl.innerHTML='<div class="status-text">No quick summary for this country — see the live breakdown below.</div>';
+    }
     var groups=data&&data.freeToImport&&data.freeToImport.groups;
     if(data.error||!data.available||!groups||!groups.length){
       targetEl.textContent=(data&&data.message)||'No live free-to-import data available.';rh();return;
@@ -2016,7 +2031,7 @@ async function loadDutyFreeToImport(cc,targetEl){
       });
     });
     var src=document.createElement('div');src.className='a-note';src.textContent='Live from traveldoc.aero — always verify against official customs guidance.';targetEl.appendChild(src);
-  }catch(e){targetEl.textContent='Failed to load live customs data.';}
+  }catch(e){targetEl.textContent='Failed to load live customs data.';if(summaryEl)summaryEl.textContent='';}
   rh();
 }
 async function persistDutyCountries(next){
@@ -2036,12 +2051,25 @@ function indexAirlines(){
     (a.aliases||[]).forEach(function(alias){AIRLINE_CANONICAL_NAMES[alias]=a;});
   });
 }
+// Country names in TREK's language (the design kit sets <html lang> from the
+// host context), sorted for the pickers. Falls back to the English names from
+// countries.js where the browser has no translation.
+function localizeCountryNames(english){
+  var lang=document.documentElement.lang||navigator.language||'en',dn=null;
+  try{dn=new Intl.DisplayNames([lang],{type:'region'});}catch(_e){}
+  var out={};
+  Object.keys(english).map(function(cc){
+    var n=null;try{n=dn&&dn.of(cc);}catch(_e){}
+    return [cc,(n&&n!==cc)?n:english[cc]];
+  }).sort(function(a,b){try{return a[1].localeCompare(b[1],lang);}catch(_e){return a[1].localeCompare(b[1]);}}).forEach(function(e){out[e[0]]=e[1];});
+  return out;
+}
 var referenceDataPromise=null;
 function loadReferenceData(){
   if(!referenceDataPromise){
     referenceDataPromise=invoke('/reference-data','GET').then(function(d){
       if(!d||d.error)throw new Error((d&&d.error)||'no data');
-      COUNTRIES=d.countries||{};DUTY_FREE=d.dutyFree||{};AIRLINES=d.airlines||{};EMERGENCY=d.emergency||{};
+      COUNTRIES=localizeCountryNames(d.countries||{});DUTY_FREE=d.dutyFree||{};AIRLINES=d.airlines||{};
       indexAirlines();
     }).catch(function(e){referenceDataPromise=null;throw e;});
   }
@@ -2240,28 +2268,16 @@ function renderEmergency(){
   var countries=detectedCountries.length?detectedCountries.map(function(c){return c.countryCode;}):[];
   if(!countries.length){el.innerHTML='<div class="status-text">No trip countries detected yet.</div>';rh();return;}
   countries.forEach(function(cc){
-    var info=EMERGENCY[cc];
     var card=document.createElement('div');card.className='emergency-card';
-    var title=document.createElement('div');title.className='emergency-card-title';title.textContent=(info&&info.name)||COUNTRIES[cc]||cc;card.appendChild(title);
-    var numbers=document.createElement('div');numbers.className='emergency-numbers';
+    var title=document.createElement('div');title.className='emergency-card-title';title.textContent=COUNTRIES[cc]||cc;card.appendChild(title);
+    var numbers=document.createElement('div');numbers.className='emergency-numbers';numbers.textContent='Loading…';
     card.appendChild(numbers);
-    if(info){
-      [['Police',info.police,'police'],['Fire',info.fire,'fire'],['Ambulance',info.ambulance,'ambulance']].forEach(function(row){
-        var r=document.createElement('div');r.className='e-row';
-        var l=document.createElement('div');l.className='e-lbl';l.textContent=row[0];
-        var n=document.createElement('div');n.className='e-num '+row[2];n.textContent=row[1];
-        r.appendChild(l);r.appendChild(n);numbers.appendChild(r);
-      });
-      if(info.embassy_hint){var hint=document.createElement('div');hint.className='embassy-note';hint.textContent=info.embassy_hint;card.appendChild(hint);}
-    }else{
-      numbers.textContent='Loading live emergency numbers…';
-      loadLiveEmergency(cc,card,numbers);
-    }
     el.appendChild(card);
+    loadEmergency(cc,card,numbers);
   });
   rh();
 }
-async function loadLiveEmergency(cc,card,numbersEl){
+async function loadEmergency(cc,card,numbersEl){
   try{
     var data=await invoke('/emergency-numbers?country='+encodeURIComponent(cc),'GET');
     if(data.error||!data.available){numbersEl.innerHTML='<div class="status-text">No emergency data available.</div>';rh();return;}
@@ -2274,11 +2290,15 @@ async function loadLiveEmergency(cc,card,numbersEl){
       r.appendChild(l);r.appendChild(n);numbersEl.appendChild(r);
     });
     if(!numbersEl.children.length){numbersEl.innerHTML='<div class="status-text">No emergency data available.</div>';rh();return;}
-    var notes=[];
-    if(data.member112)notes.push('112 also works here (EU-wide emergency number).');
-    if(data.notes)notes.push(data.notes);
-    notes.push('Live data from an open dataset — verify locally.');
-    var hint=document.createElement('div');hint.className='embassy-note';hint.textContent=notes.join(' ');card.appendChild(hint);
+    var notes=[],liveExtras=false;
+    if(data.note)notes.push(data.note);
+    if(data.member112&&[data.police,data.fire,data.ambulance].indexOf('112')===-1){notes.push('112 also works here.');liveExtras=true;}
+    if(data.liveNotes){notes.push(data.liveNotes);liveExtras=true;}
+    if(data.embassyHint)notes.push(data.embassyHint);
+    if(notes.length){var hint=document.createElement('div');hint.className='embassy-note';hint.textContent=notes.join(' · ');card.appendChild(hint);}
+    var src=document.createElement('div');src.className='embassy-note';
+    src.textContent=data.source==='live'?'Source: open dataset — verify locally.':(liveExtras?'Source: curated list; notes from an open dataset.':'Source: curated list.');
+    card.appendChild(src);
   }catch(e){numbersEl.innerHTML='<div class="status-text">Failed to load.</div>';}
   rh();
 }
@@ -2490,7 +2510,7 @@ async function onContext(ctx){
     var dd=await invoke('/duty-free/countries?tripId='+tripId,'GET');
     dutyCountries=dd.countries||[];
     if(!dutyCountries.length&&detectedCountries.length){
-      dutyCountries=detectedCountries.map(function(c){return c.countryCode;}).filter(function(cc){return DUTY_FREE[cc];});
+      dutyCountries=detectedCountries.map(function(c){return c.countryCode;});
       if(dutyCountries.length)await invoke('/duty-free/countries','POST',{tripId:tripId,countries:dutyCountries});
     }
     renderDutyChips();

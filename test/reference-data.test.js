@@ -7,6 +7,7 @@ const { COUNTRIES } = require('../server/countries.js')
 const { DUTY_FREE } = require('../server/duty-free.js')
 const { AIRLINE_BAGGAGE } = require('../server/airline-baggage.js')
 const { EMERGENCY } = require('../server/emergency.js')
+const { mergeEmergency } = plugin._testUtils
 
 const isNumOrNull = (v) => v === null || typeof v === 'number'
 
@@ -56,10 +57,20 @@ test('airline entries match the documented shape and IATA/alias lookups are unam
   }
 })
 
-test('GET /reference-data serves all four tables', async () => {
+test('GET /reference-data serves the curated tables the client renders', async () => {
   const d = createMockHost({ grants: manifest.permissions, actingUserId: 1 }).run(plugin)
   const body = JSON.parse((await d.route({ method: 'GET', path: '/reference-data' })).body)
-  assert.deepEqual(Object.keys(body), ['countries', 'dutyFree', 'airlines', 'emergency'])
+  assert.deepEqual(Object.keys(body), ['countries', 'dutyFree', 'airlines'])
   assert.equal(body.countries.JP, 'Japan')
   assert.equal(body.airlines.SAS.iata[0], 'SK')
+})
+
+test('mergeEmergency keeps curated numbers and takes only extras from the live dataset', () => {
+  const curated = { name: 'Norway', police: '112', fire: '110', ambulance: '113' }
+  const live = { name: 'Norway', police: '112', fire: '113', ambulance: '110', dispatch: '112', member112: true, notes: null }
+  const m = mergeEmergency(curated, live)
+  assert.deepEqual([m.fire, m.ambulance, m.dispatch, m.member112, m.source], ['110', '113', null, true, 'curated+live'])
+  const liveOnly = mergeEmergency(null, { name: 'Peru', police: '105', fire: null, ambulance: '106', dispatch: '911', member112: false })
+  assert.deepEqual([liveOnly.police, liveOnly.dispatch, liveOnly.source], ['105', '911', 'live'])
+  assert.equal(mergeEmergency(null, null), null)
 })

@@ -168,6 +168,28 @@ async function getEmergencyData() {
   })
 }
 
+// Curated numbers win over the live dataset: checked against it on
+// 2026-11-27, the live list swaps fire/ambulance for several countries (NO,
+// TH, ID, VN, NP, PL) and still has Mexico's retired 066. The live data fills
+// countries the curated list lacks and adds the 112 flag and its notes.
+function mergeEmergency(curated, live) {
+  if (!curated && !live) return null
+  const source = curated && live ? 'curated+live' : curated ? 'curated' : 'live'
+  return {
+    name: curated?.name || live?.name || null,
+    police: curated?.police || live?.police || null,
+    fire: curated?.fire || live?.fire || null,
+    ambulance: curated?.ambulance || live?.ambulance || null,
+    // A single dispatch number only helps where we have no curated numbers.
+    dispatch: curated ? null : live?.dispatch || null,
+    member112: !!live?.member112,
+    note: curated?.note || null,
+    embassyHint: curated?.embassy_hint || null,
+    liveNotes: live?.notes || null,
+    source,
+  }
+}
+
 function interpretRequirement(req) {
   if (!req) return { category: 'Unknown', label: 'Unknown', days: null }
   const r = req.toLowerCase().trim()
@@ -510,31 +532,62 @@ const IATA_TO_COUNTRY = {
 }
 
 // ── GDACS live disaster alerts ────────────────────────────────────────────────
-const GDACS_URL = 'https://www.gdacs.org/gdacsapi/api/events/geteventlist/EVENTS4APP'
+// The RSS feed, not the JSON API: geteventlist/EVENTS4APP regularly takes 25 s+
+// or hangs, which outlasts TREK's route deadline, while the static feed answers
+// in ~2 s and carries the same current events.
+const GDACS_URL = 'https://www.gdacs.org/xml/rss.xml'
 const GDACS_TYPE_LABELS = { EQ: 'Earthquake', FL: 'Flood', TC: 'Tropical Cyclone', WF: 'Wildfire', DR: 'Drought', VO: 'Volcanic Activity', TS: 'Tsunami' }
 
-async function fetchGdacsEvents() {
-  const res = await fetchWithTimeout(GDACS_URL, { headers: { 'Accept': 'application/json' } }, 15000)
-  if (!res.ok) throw new Error(`GDACS returned ${res.status}`)
-  const data = await res.json()
-  return Array.isArray(data.features) ? data.features : []
+function xmlTag(item, tag) {
+  const m = item.match(new RegExp('<' + tag + '(?:\\s[^>]*)?>([\\s\\S]*?)</' + tag + '>'))
+  if (!m) return ''
+  return m[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').trim()
 }
 
-function hazardsForCountry(features, countryCode) {
-  return features
-    .filter((f) => (f.properties?.affectedcountries || []).some((c) => c.iso2 === countryCode))
-    .map((f) => {
-      const p = f.properties || {}
-      return {
-        type: p.eventtype,
-        typeLabel: GDACS_TYPE_LABELS[p.eventtype] || p.eventtype,
-        name: p.name || p.eventname || p.description || 'Unnamed event',
-        alertLevel: p.alertlevel || 'Green',
-        date: p.fromdate || p.datemodified || null,
-        reportUrl: p.url?.report || null,
-      }
-    })
-    .sort((a, b) => (a.date || '') < (b.date || '') ? 1 : -1)
+// Feed XML → events with the ISO2 codes they affect. gdacs:iso3 names only the
+// main country (and is sometimes empty), so the comma-separated gdacs:country
+// list is resolved too ("Sudan, South Sudan", "South Of Sumbawa, Indonesia").
+function parseGdacsRss(xml) {
+  const iso3To2 = {}
+  for (const [iso2, iso3] of Object.entries(ISO2_TO_ISO3)) iso3To2[iso3] = iso2
+  return (xml.match(/<item>[\s\S]*?<\/item>/g) || []).map((item) => {
+    if (xmlTag(item, 'gdacs:iscurrent') === 'false') return null
+    const countries = new Set()
+    const main = iso3To2[xmlTag(item, 'gdacs:iso3').toUpperCase()]
+    if (main) countries.add(main)
+    const countryText = xmlTag(item, 'gdacs:country')
+    for (const part of countryText.split(',')) {
+      const cc = countryCodeFromName(part)
+      if (cc) countries.add(cc)
+    }
+    const type = xmlTag(item, 'gdacs:eventtype')
+    const severity = xmlTag(item, 'gdacs:severity')
+    const from = new Date(xmlTag(item, 'gdacs:fromdate'))
+    const place = xmlTag(item, 'gdacs:eventname') || countryText
+    return {
+      type,
+      typeLabel: GDACS_TYPE_LABELS[type] || type,
+      name: (place || 'Unnamed event') + (severity ? ' — ' + severity : ''),
+      alertLevel: xmlTag(item, 'gdacs:alertlevel') || 'Green',
+      date: isNaN(from) ? null : from.toISOString(),
+      reportUrl: xmlTag(item, 'link') || null,
+      countries: [...countries],
+    }
+  }).filter(Boolean)
+}
+
+async function fetchGdacsEvents() {
+  const res = await fetchWithTimeout(GDACS_URL, { headers: { 'Accept': 'application/rss+xml, application/xml' } }, 15000)
+  if (!res.ok) throw new Error(`GDACS returned ${res.status}`)
+  return parseGdacsRss(await res.text())
+}
+
+function hazardsForCountry(events, countryCode) {
+  return events
+    .filter((e) => e.countries.includes(countryCode))
+    .map(({ countries, ...e }) => e)
+    .sort((x, y) => (x.date || '') < (y.date || '') ? 1 : -1)
 }
 
 // ── Wikivoyage etiquette/tipping (live, wikitext stripped to plain prose) ────
@@ -704,35 +757,26 @@ function stripHtmlToText(html) {
     .replace(/\s+/g, ' ').trim()
 }
 
-function parseHeadingCategories(sectionHtml, headingTag) {
-  const categories = []
-  const re = new RegExp(`<${headingTag}[^>]*>([\\s\\S]*?)</${headingTag}>([\\s\\S]*?)(?=<${headingTag}[^>]*>|$)`, 'gi')
+// List items under a heading, or its paragraphs when there is no list.
+function headingBodyItems(body) {
+  const items = []
+  const liRe = /<li[^>]*>([\s\S]*?)<\/li>/gi
   let m
-  while ((m = re.exec(sectionHtml))) {
-    const label = stripHtmlToText(m[1])
-    if (!label) continue
-    const body = m[2]
-    const items = []
-    const liRe = /<li[^>]*>([\s\S]*?)<\/li>/gi
-    let lm
-    while ((lm = liRe.exec(body))) { const t = stripHtmlToText(lm[1]); if (t) items.push(t) }
-    if (!items.length) {
-      const pRe = /<p[^>]*>([\s\S]*?)<\/p>/gi
-      let pm
-      while ((pm = pRe.exec(body))) { const t = stripHtmlToText(pm[1]); if (t) items.push(t) }
-    }
-    categories.push({ label, items })
+  while ((m = liRe.exec(body))) { const t = stripHtmlToText(m[1]); if (t) items.push(t) }
+  if (!items.length) {
+    const pRe = /<p[^>]*>([\s\S]*?)<\/p>/gi
+    while ((m = pRe.exec(body))) { const t = stripHtmlToText(m[1]); if (t) items.push(t) }
   }
-  return categories
+  return items
 }
 
-// The Customs page always has a "Free to Import" h3 section right before
-// "Prohibited" — this is the duty-free allowance data, just not in the
-// curated DUTY_FREE table the client keeps for a handful of countries.
-// Most countries list categories (Tobacco, Alcohol, Currency, ...) directly
-// as h4 subheadings. EU countries add an extra layer of h4 context headers
-// ("When travelling within EU" / "When travelling from outside the EU"),
-// each with its own h5 category subheadings underneath.
+// The Customs page has a "Free to Import" h3 section (the duty-free
+// allowances). Pages mix h4 and h5 freely: most use them for categories
+// (Alcohol, Tobacco, Currency, ...), and some (EU, US) add a group heading
+// such as "When travelling from outside the EU" with categories beneath it.
+// A heading with no list of its own (group headings carry at most an intro
+// paragraph) that is followed by a lower-level heading starts a group; every
+// other heading is a category in the current group.
 function extractFreeToImportSection(html) {
   const start = html.match(/<h3[^>]*>\s*Free to Import\s*<\/h3>/i)
   if (!start) {
@@ -743,22 +787,51 @@ function extractFreeToImportSection(html) {
   const end = rest.match(/<h3[^>]*>/i)
   const sectionHtml = end ? rest.slice(0, end.index) : rest
 
-  if (/<h5[^>]*>/i.test(sectionHtml)) {
-    const groups = []
-    const h4Re = /<h4[^>]*>([\s\S]*?)<\/h4>([\s\S]*?)(?=<h4[^>]*>|$)/gi
-    let m
-    while ((m = h4Re.exec(sectionHtml))) {
-      const context = stripHtmlToText(m[1])
-      const categories = parseHeadingCategories(m[2], 'h5')
-      if (context && categories.length) groups.push({ context, categories })
-    }
-    if (!groups.length) console.warn('[traveldoc] Free to Import section found but no h4/h5 categories parsed — page markup may have changed')
-    return groups.length ? { groups } : null
+  const blocks = []
+  const re = /<h([45])[^>]*>([\s\S]*?)<\/h\1>([\s\S]*?)(?=<h[45][^>]*>|$)/gi
+  let m
+  while ((m = re.exec(sectionHtml))) {
+    const label = stripHtmlToText(m[2])
+    if (label) blocks.push({ level: Number(m[1]), label, items: headingBodyItems(m[3]), hasList: /<li[\s>]/i.test(m[3]) })
   }
 
-  const categories = parseHeadingCategories(sectionHtml, 'h4')
-  if (!categories.length) console.warn('[traveldoc] Free to Import section found but no h4 categories parsed — page markup may have changed')
-  return categories.length ? { groups: [{ context: null, categories }] } : null
+  const groups = []
+  let current = null
+  blocks.forEach((b, i) => {
+    const next = blocks[i + 1]
+    if (!b.hasList && next && next.level > b.level) {
+      current = { context: b.label, categories: [] }
+      groups.push(current)
+      return
+    }
+    if (!current) { current = { context: null, categories: [] }; groups.push(current) }
+    current.categories.push({ label: b.label, items: b.items })
+  })
+  const nonEmpty = groups.filter((g) => g.categories.length)
+  if (!nonEmpty.length) console.warn('[traveldoc] Free to Import section found but no categories parsed — page markup may have changed')
+  return nonEmpty.length ? { groups: nonEmpty } : null
+}
+
+// Short Alcohol / Tobacco / Goods / Cash lines from the parsed breakdown, in
+// the same shape as the curated DUTY_FREE entries. Uses the group meant for
+// visitors when the page splits by traveller type. Each value is the first
+// two rules, capped at 90 characters; the full text stays in the breakdown.
+function summarizeFreeToImport(freeToImport) {
+  const groups = freeToImport?.groups || []
+  const group = groups.find((g) => /non-resident|visitor|outside/i.test(g.context || '')) || groups[0]
+  if (!group) return null
+  const fields = { alcohol: /^alcohol/i, tobacco: /^tobacco/i, goods: /^other goods/i, cash: /^(currency|cash)/i }
+  const summary = {}
+  for (const [key, re] of Object.entries(fields)) {
+    const cat = group.categories.find((c) => re.test(c.label))
+    if (!cat || !cat.items.length) continue
+    // List items end in joiners like "200 cigarettes; and" or "50 cigars; or".
+    const parts = cat.items.map((t) => t.replace(/[\s;,.]*\b(or|and)?[\s;,.]*$/i, '').trim()).filter(Boolean)
+    let text = parts.slice(0, 2).join('; ')
+    if (text.length > 90) text = text.slice(0, 89).replace(/\s+\S*$/, '') + '…'
+    summary[key] = text
+  }
+  return Object.keys(summary).length ? { ...summary, context: group.context } : null
 }
 
 async function getTraveldocAdvisory(kind, countryCode) {
@@ -773,7 +846,10 @@ async function getTraveldocAdvisory(kind, countryCode) {
   }
   if (kind === 'Customs') {
     const freeToImport = extractFreeToImportSection(html)
-    if (freeToImport) result.freeToImport = freeToImport
+    if (freeToImport) {
+      result.freeToImport = freeToImport
+      result.summary = summarizeFreeToImport(freeToImport)
+    }
   }
   return result
 }
@@ -937,6 +1013,7 @@ module.exports = definePlugin({
     getPassportData().catch((e) => ctx.log.warn(`passport data warmup failed: ${e?.message || e}`))
     getAirlinesList().catch((e) => ctx.log.warn(`airlines list warmup failed: ${e?.message || e}`))
     getAirportCountries().catch((e) => ctx.log.warn(`airports dataset warmup failed: ${e?.message || e}`))
+    getEmergencyData().catch((e) => ctx.log.warn(`emergency numbers warmup failed: ${e?.message || e}`))
   },
 
   routes: [
@@ -1489,19 +1566,20 @@ module.exports = definePlugin({
       },
     },
 
-    // ── emergency numbers: fills gaps outside the client's curated list ──────
+    // ── emergency numbers: curated list merged with the live dataset ─────────
     {
       method: 'GET',
       path: '/emergency-numbers',
       auth: true,
-      async handler(req, ctx) {
+      async handler(req) {
         const countryCode = (req.query.country || '').trim().toUpperCase()
         if (!countryCode) return safeJson(200, { error: 'country (ISO2 code) required' })
         const result = await tryAttempt(async () => {
-          const byCountry = await getEmergencyData()
-          const entry = byCountry[countryCode]
-          if (!entry) return { available: false, country: countryCode, message: `No emergency number data for "${countryCode}"` }
-          return { available: true, country: countryCode, ...entry, sourceUrl: EMERGENCY_NUMBERS_URL }
+          let live = null
+          try { live = (await getEmergencyData())[countryCode] || null } catch (_e) { /* curated only */ }
+          const merged = mergeEmergency(EMERGENCY[countryCode] || null, live)
+          if (!merged) return { available: false, country: countryCode, message: `No emergency number data for "${countryCode}"` }
+          return { available: true, country: countryCode, ...merged, sourceUrl: live ? EMERGENCY_NUMBERS_URL : null }
         })
         return safeJson(200, result)
       },
@@ -1529,7 +1607,7 @@ module.exports = definePlugin({
       path: '/reference-data',
       auth: true,
       async handler() {
-        return safeJson(200, { countries: COUNTRIES, dutyFree: DUTY_FREE, airlines: AIRLINE_BAGGAGE, emergency: EMERGENCY })
+        return safeJson(200, { countries: COUNTRIES, dutyFree: DUTY_FREE, airlines: AIRLINE_BAGGAGE })
       },
     },
 
@@ -1540,4 +1618,4 @@ module.exports = definePlugin({
 // parsing helpers directly, without spinning up the plugin runtime. The TREK
 // loader only reads the properties definePlugin() itself defines, so this
 // extra property is inert in production.
-module.exports._testUtils = { traveldocHtmlToLines, stripHtmlToText, parseHeadingCategories, extractFreeToImportSection, weatherWindow, countryCodeFromName }
+module.exports._testUtils = { traveldocHtmlToLines, stripHtmlToText, extractFreeToImportSection, summarizeFreeToImport, mergeEmergency, weatherWindow, countryCodeFromName, parseGdacsRss, hazardsForCountry }

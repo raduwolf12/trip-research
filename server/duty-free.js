@@ -1,8 +1,9 @@
 // ── Duty-free allowances (curated) ───────────────────────────────────────────
 // Short, hand-written summaries for the Duty-Free tab, keyed by ISO2 code.
-// Countries not listed here still get the live traveldoc.aero "Free to
-// Import" breakdown (GET /travel-customs), so this is the quick-read layer on
-// top of that, not the only source.
+// Every country also gets the live traveldoc.aero "Free to Import" breakdown
+// (GET /travel-customs), and countries not listed here get their quick-read
+// lines summarised from it (summarizeFreeToImport in index.js). An entry here
+// overrides that summary, so add one only to correct or clarify it.
 //
 // Fields (all strings): name (display name, with "(EU)" where EU rules
 // apply), alcohol, tobacco, goods (value limit), cash (declaration

@@ -1,0 +1,18 @@
+{
+  "actingUserId": 1,
+  "trips": {
+    "1": {
+      "members": [1],
+      "data": { "id": 1, "title": "Japan & Korea", "start_date": "2026-12-10", "end_date": "2026-12-24", "currency": "DKK" },
+      "places": [],
+      "reservations": [
+        { "id": 1, "type": "flight", "title": "CPH → HND", "metadata": { "airline": "SAS", "departure_airport": "CPH", "arrival_airport": "HND" } },
+        { "id": 2, "type": "flight", "title": "HND → ICN", "metadata": { "airline": "Korean Air", "departure_airport": "HND", "arrival_airport": "ICN" } },
+        { "id": 3, "type": "train", "title": "Seoul → Busan", "metadata": { "legs": [{ "to": { "name": "Busan, South Korea" } }] } },
+        { "id": 4, "type": "hotel", "title": "Shinjuku hotel", "location": "3-1 Nishi-Shinjuku, Tokyo, Japan" },
+        { "id": 6, "type": "hotel", "title": "Lima stopover", "location": "Av. Larco 123, Lima, Peru" },
+        { "id": 5, "type": "flight", "title": "ICN → CPH", "metadata": { "airline": "Finnair", "departure_airport": "ICN", "arrival_airport": "CPH" } }
+      ]
+    }
+  }
+}

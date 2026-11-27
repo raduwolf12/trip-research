@@ -1,25 +1,32 @@
 // ── Emergency numbers (curated) ──────────────────────────────────────────────
 // police / fire / ambulance numbers for common destinations, keyed by ISO2
-// code, plus an optional embassy_hint. Countries not listed here fall back to
-// the live emergency-numbers dataset (GET /emergency-numbers).
+// code, plus optional embassy_hint and note (shown under the numbers).
 //
-// No per-entry source or review date was recorded when this was written.
-// Served by GET /reference-data; moved out of client/index.html on
-// 2026-11-27 with values unchanged.
+// GET /emergency-numbers merges this with a live open dataset (see
+// mergeEmergency in index.js). These numbers win where both exist; the live
+// data covers every other country and adds whether 112 works. Checked against
+// that dataset on 2026-11-27: it swaps fire/ambulance for several countries,
+// so prefer correcting entries here over trusting it.
+//
+// No per-entry source or review date was recorded for the original entries.
+// Moved out of client/index.html on 2026-11-27. Changes since: DK and SE
+// police changed from 114 (the non-emergency police line) to 112.
 
 const EMERGENCY = {
   "DK": {
     "name": "Denmark",
-    "police": "114",
+    "police": "112",
     "fire": "112",
     "ambulance": "112",
+    "note": "114 is the non-emergency police line.",
     "embassy_hint": "Find DK embassies at um.dk"
   },
   "SE": {
     "name": "Sweden",
-    "police": "114",
+    "police": "112",
     "fire": "112",
-    "ambulance": "112"
+    "ambulance": "112",
+    "note": "114 14 is the non-emergency police line."
   },
   "NO": {
     "name": "Norway",
