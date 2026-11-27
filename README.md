@@ -31,15 +31,16 @@ twelve sub-tabs:
   Wikivoyage** (the destination country's "Respect" and "Tipping" wiki
   sections, stripped of markup into plain prose/bullets server-side).
 - **🛂 Visa** — visa requirements for any passport/destination pair, sourced
-  from the `ilyankou/passport-index-dataset` (MIT-licensed) fetched from
+  from the `imorte/passport-index-data` dataset (2026 data) fetched from
   GitHub and cached for 24h, cross-checked against a **live second opinion**
   from the Henley Passport Index API (flagged when the two disagree), plus
   live "Get in" entry-requirement notes pulled from the destination's
   Wikivoyage article. Filter by visa category.
 - **📅 Holidays** — public holidays for any country during your trip dates,
   via Nager.Date (free, no key required).
-- **⛅ Weather** — forecast (or historical, for past dates) for a destination
-  city via Open-Meteo, geocoded with Nominatim.
+- **⛅ Weather** — forecast (or recorded weather, for past dates) for a
+  destination city via Open-Meteo, geocoded with Nominatim. For trips more than
+  16 days out it shows the same dates from last year as a guide.
 - **🛃 Duty-Free** — reference customs allowances (alcohol, tobacco, goods,
   cash) for the trip's countries, auto-populated but editable, stored per
   trip, backed by a **live "Free to Import" breakdown** (by category, and by
@@ -67,7 +68,7 @@ entry when auto-detection has nothing to go on.
 |---|---|
 | `db:meta` | Persists per-trip duty-free country selections and luggage entries. |
 | `db:read:trips` | Reads trip dates, places, and reservations to auto-detect destinations, dates, and airlines. |
-| `http:outbound:raw.githubusercontent.com` | Visa requirements (`passport-index-dataset`) and the OpenFlights airline dataset. |
+| `http:outbound:raw.githubusercontent.com` | Visa requirements (passport-index data), the OpenFlights airline dataset, and the `mwgg/Airports` dataset used to map flight arrival airports to countries. |
 | `http:outbound:date.nager.at` | Public holidays (Nager.Date, free, no key). |
 | `http:outbound:api.open-meteo.com` | Weather forecasts. |
 | `http:outbound:archive-api.open-meteo.com` | Historical weather for trip dates already in the past. |

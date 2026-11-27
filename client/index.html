@@ -1162,6 +1162,7 @@ window.addEventListener('message',function(e){
   else if(m.type==='trek:response'){var p=pending[m.requestId];if(p){delete pending[m.requestId];p.resolve(m.data);}}
   else if(m.type==='trek:error'){var p2=pending[m.requestId];if(p2){delete pending[m.requestId];p2.reject(new Error(m.message||'failed'));}}
 });
+function escHtml(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c];});}
 function rh(){window.parent.postMessage({type:'trek:resize',height:Math.max(document.body.scrollHeight+24,400)},'*');}
 function skeletonRowsHtml(n,widths){
   var out='';
@@ -1212,11 +1213,11 @@ function loadTools(){
   toolsLoaded=true;
   var el=document.getElementById('pane-apps-content');
   invoke('/tools','GET').then(function(data){
-    if(data.error){el.innerHTML='<div class="status-text error">'+data.error+'</div>';toolsLoaded=false;return;}
+    if(data.error){el.innerHTML='<div class="status-text error">'+escHtml(data.error)+'</div>';toolsLoaded=false;return;}
     toolsData=data;
     renderApps();
   }).catch(function(e){
-    el.innerHTML='<div class="status-text error">Failed: '+e.message+'</div>';
+    el.innerHTML='<div class="status-text error">Failed: '+escHtml(e.message)+'</div>';
     toolsLoaded=false;
   });
 }
@@ -1400,7 +1401,7 @@ async function loadBriefings(){
       return box;
     }
     if(data.error){
-      SECTIONS.forEach(function(s){var b=section(s);if(b)b.innerHTML='<div class="status-text error">'+data.error+'</div>';});
+      SECTIONS.forEach(function(s){var b=section(s);if(b)b.innerHTML='<div class="status-text error">'+escHtml(data.error)+'</div>';});
       return;
     }
     var curatedMsg='<div class="status-text">No curated reference data for '+name+' yet.</div>'+
@@ -1757,7 +1758,7 @@ function renderHero(data){
     var p=document.createElement('button');p.className='hero-pill airline';
     p.title='Click to go to Luggage tab';
     p.style.cursor='pointer';p.style.border='none';
-    p.innerHTML='<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-3px;flex-shrink:0;"><path d="M17.8 19.2 16 11l3.5-3.5C21 6 21 4 19 2c-2-2-4-2-5.5-.5L10 5 1.8 6.2l5.6 5.6-1 4.7 4.7-1 5.6 5.6z"/></svg> '+a;
+    p.innerHTML='<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-3px;flex-shrink:0;"><path d="M17.8 19.2 16 11l3.5-3.5C21 6 21 4 19 2c-2-2-4-2-5.5-.5L10 5 1.8 6.2l5.6 5.6-1 4.7 4.7-1 5.6 5.6z"/></svg> '+escHtml(a);
     p.addEventListener('click',function(){switchTab('luggage');});
     pills.appendChild(p);
   });
@@ -1840,11 +1841,11 @@ document.getElementById('visa-btn').addEventListener('click',async function(){
   document.getElementById('visa-filter-row').style.display='none';
   try{
     var data=await invoke('/visa?passport='+encodeURIComponent(passport)+(dest?'&dest='+encodeURIComponent(dest):''),'GET');
-    if(data.error){document.getElementById('visa-results').innerHTML='<div class="status-text error">'+data.error+'</div>';return;}
+    if(data.error){document.getElementById('visa-results').innerHTML='<div class="status-text error">'+escHtml(data.error)+'</div>';return;}
     allVisas=data.dest?[data]:(data.visas||[]);
     if(allVisas.length>1){document.getElementById('visa-filter-row').style.display='flex';document.getElementById('visa-count').textContent=allVisas.length;}
     renderVisas(allVisas);
-  }catch(e){document.getElementById('visa-results').innerHTML='<div class="status-text error">'+e.message+'</div>';}
+  }catch(e){document.getElementById('visa-results').innerHTML='<div class="status-text error">'+escHtml(e.message)+'</div>';}
   finally{btn.disabled=false;btn.textContent='Look up';rh();}
 });
 
@@ -1874,7 +1875,7 @@ document.getElementById('visa-multi-btn').addEventListener('click',async functio
     if(allVisas.length>1){document.getElementById('visa-filter-row').style.display='flex';document.getElementById('visa-count').textContent=allVisas.length;}
     renderVisas(allVisas);
     if(failed.length)showToast('Could not load visa info for '+failed.length+' of '+codes.length+' trip countries.');
-  }catch(e){document.getElementById('visa-results').innerHTML='<div class="status-text error">'+e.message+'</div>';}
+  }catch(e){document.getElementById('visa-results').innerHTML='<div class="status-text error">'+escHtml(e.message)+'</div>';}
   finally{btn.disabled=false;document.getElementById('visa-btn').disabled=false;updateVisaMultiBtn();rh();}
 });
 
@@ -1889,7 +1890,7 @@ document.getElementById('hol-btn').addEventListener('click',async function(){
   try{
     var data=await invoke('/holidays?countryCode='+cc+(sd?'&startDate='+sd:'')+(ed?'&endDate='+ed:''),'GET');
     el.innerHTML='';
-    if(data.error){el.innerHTML='<div class="status-text error">'+data.error+'</div>';return;}
+    if(data.error){el.innerHTML='<div class="status-text error">'+escHtml(data.error)+'</div>';return;}
     if(!data.holidays||!data.holidays.length){el.innerHTML='<div class="status-text">No public holidays in this date range for '+(COUNTRIES[cc]||cc)+'.</div>';return;}
     var h=document.createElement('div');h.className='status-text';h.style.marginBottom='8px';
     h.textContent=data.total+' public holiday'+(data.total===1?'':'s')+' in '+(COUNTRIES[cc]||cc);el.appendChild(h);
@@ -1904,7 +1905,7 @@ document.getElementById('hol-btn').addEventListener('click',async function(){
       list.appendChild(row);
     });
     el.appendChild(list);
-  }catch(e){el.innerHTML='<div class="status-text error">'+e.message+'</div>';}
+  }catch(e){el.innerHTML='<div class="status-text error">'+escHtml(e.message)+'</div>';}
   finally{btn.disabled=false;btn.textContent='Look up';rh();}
 });
 
@@ -1919,8 +1920,8 @@ document.getElementById('wx-btn').addEventListener('click',async function(){
   try{
     var data=await invoke('/weather?city='+encodeURIComponent(city)+(cc?'&countryCode='+cc:'')+(sd?'&startDate='+sd:'')+(ed?'&endDate='+ed:''),'GET');
     el.innerHTML='';
-    if(data.error){el.innerHTML='<div class="status-text error">'+data.error+'</div>';return;}
-    if(data.note){var note=document.createElement('div');note.className='note-bar';note.innerHTML='<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-3px;flex-shrink:0;"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg> '+data.note;el.appendChild(note);}
+    if(data.error){el.innerHTML='<div class="status-text error">'+escHtml(data.error)+'</div>';return;}
+    if(data.note){var note=document.createElement('div');note.className='note-bar';note.innerHTML='<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-3px;flex-shrink:0;"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg> '+escHtml(data.note);el.appendChild(note);}
     // Summary stats
     var days=data.days||[];
     if(days.length){
@@ -1953,7 +1954,7 @@ document.getElementById('wx-btn').addEventListener('click',async function(){
       grid.appendChild(card);
     });
     el.appendChild(grid);
-  }catch(e){el.innerHTML='<div class="status-text error">'+e.message+'</div>';}
+  }catch(e){el.innerHTML='<div class="status-text error">'+escHtml(e.message)+'</div>';}
   finally{btn.disabled=false;btn.textContent='Forecast';rh();}
 });
 
@@ -2365,7 +2366,7 @@ async function loadConfigAirlineSuggestions(query){
     if(!airlines.length){closeConfigAirlineDD();return;}
     airlines.slice(0,50).forEach(function(a){
       var opt=document.createElement('div');opt.className='country-opt';
-      opt.innerHTML='<span class="code">'+(a.iata||'')+'</span>'+a.name;
+      opt.innerHTML='<span class="code">'+escHtml(a.iata)+'</span>'+escHtml(a.name);
       opt.addEventListener('mousedown',function(ev){
         ev.preventDefault();
         document.getElementById('config-airline-input').value='';

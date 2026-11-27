@@ -35,6 +35,14 @@ async function fetchWithTimeout(url, options, timeoutMs) {
 // instance fronting a handful of concurrent trip pages; revisit with a shared
 // store (redis, ctx.meta, etc) if that changes.
 const cache = new Map()
+// Many keys come from user input (place titles, geocode queries), so cap the
+// size; Map keeps insertion order, so the first key is the oldest write.
+const CACHE_MAX_ENTRIES = 2000
+function cacheSet(key, value) {
+  cache.delete(key)
+  cache.set(key, { at: Date.now(), value })
+  if (cache.size > CACHE_MAX_ENTRIES) cache.delete(cache.keys().next().value)
+}
 // In-flight requests for the same key are coalesced so a burst of page loads
 // (e.g. several travelers opening the same trip at once) triggers one upstream
 // fetch instead of one per request.
@@ -44,7 +52,7 @@ function cached(key, ttlMs, fn) {
   if (hit && Date.now() - hit.at < ttlMs) return Promise.resolve(hit.value)
   if (inFlight.has(key)) return inFlight.get(key)
   const promise = fn()
-    .then((value) => { cache.set(key, { at: Date.now(), value }); inFlight.delete(key); return value })
+    .then((value) => { cacheSet(key, value); inFlight.delete(key); return value })
     .catch((err) => { inFlight.delete(key); throw err })
   inFlight.set(key, promise)
   return promise
@@ -59,7 +67,7 @@ function cachedWithStaleFallback(key, ttlMs, fn) {
   if (hit && Date.now() - hit.at < ttlMs) return Promise.resolve(hit.value)
   if (inFlight.has(key)) return inFlight.get(key)
   const promise = fn()
-    .then((value) => { cache.set(key, { at: Date.now(), value }); inFlight.delete(key); return value })
+    .then((value) => { cacheSet(key, value); inFlight.delete(key); return value })
     .catch((err) => {
       inFlight.delete(key)
       if (hit) { console.warn(`[cachedWithStaleFallback] refresh failed for "${key}", serving stale data:`, err?.message || err); return hit.value }
@@ -90,8 +98,9 @@ async function fetchWithRetry(url, options, timeoutMs, maxRetries = 2) {
 
 // visalist.io is Cloudflare-protected and blocks both server-side fetches
 // and cross-origin iframe fetches from an opaque-origin sandbox.
-// Using the ilyankou/passport-index-dataset (MIT licensed, Jan 2025 data)
-// from raw.githubusercontent.com instead — no auth, no CORS issues.
+// Using a passport-index CSV from raw.githubusercontent.com instead — no
+// auth, no CORS issues. Live source is imorte/passport-index-data; the older
+// ilyankou/passport-index-dataset (MIT, Jan 2025 data) is kept as a fallback reference.
 //Visas up to 2025
 const PASSPORT_INDEX_URL_LEGACY = 'https://raw.githubusercontent.com/ilyankou/passport-index-dataset/master/passport-index-tidy-iso2.csv'
 //Visas from 2026 onwards
@@ -199,13 +208,6 @@ async function getHenleyVisaData(passport) {
   return { country: json.country || null, byDest }
 }
 
-// Map from country alpha2Code to Nager.Date country code (they mostly match,
-// but a handful differ — this covers the common travel destinations)
-function toNagerCode(alpha2) {
-  const overrides = { 'GB': 'GB', 'US': 'US', 'JP': 'JP', 'CN': 'CN', 'KR': 'KR', 'TW': 'TW' }
-  return overrides[alpha2] || alpha2
-}
-
 // ── Nager.Date public holidays ────────────────────────────────────────────────
 async function fetchHolidays(countryCode, year) {
   const url = `https://date.nager.at/api/v4/Holidays/${countryCode}/${year}`
@@ -218,41 +220,49 @@ async function fetchHolidays(countryCode, year) {
 }
 
 // ── Open-Meteo weather forecast ───────────────────────────────────────────────
-async function fetchWeather(lat, lon, startDate, endDate, timezone) {
-  const today = new Date().toISOString().slice(0, 10)
-  const maxForecastDate = new Date(Date.now() + 16 * 86400000).toISOString().slice(0, 10)
+function addDays(isoDate, n) {
+  const d = new Date(isoDate + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n)
+  return d.toISOString().slice(0, 10)
+}
+function shiftYears(isoDate, n) {
+  const [y, m, d] = isoDate.split('-').map(Number)
+  return new Date(Date.UTC(y + n, m - 1, d)).toISOString().slice(0, 10)
+}
 
-  // Determine which endpoint(s) to use:
-  // - forecast: up to 16 days from today
-  // - archive: historical (up to yesterday)
-  // If dates are in the future beyond 16 days, use forecast but drop date range
-  // (Open-Meteo will return what it has)
-  const effectiveStart = startDate || today
-  const effectiveEnd = endDate || maxForecastDate
+// Picks the Open-Meteo endpoint and date range for a trip:
+// - 'archive': trip already started — recorded weather up to today
+// - 'forecast': trip starts within the 16-day forecast window
+// - 'lastYear': trip is further out — the same dates one year earlier from the
+//   archive, as a 'typical weather' guide (capped at 31 days)
+function weatherWindow(startDate, endDate, today) {
+  const maxForecastDate = addDays(today, 16)
+  const start = startDate || today
+  if (start < today) {
+    const end = endDate || today
+    return { mode: 'archive', start, end: end < today ? end : today }
+  }
+  if (start <= maxForecastDate) {
+    const end = endDate || maxForecastDate
+    return { mode: 'forecast', start, end: end <= maxForecastDate ? end : maxForecastDate }
+  }
+  let end = endDate && endDate >= start ? endDate : addDays(start, 15)
+  if (end > addDays(start, 30)) end = addDays(start, 30)
+  return { mode: 'lastYear', start, end, queryStart: shiftYears(start, -1), queryEnd: shiftYears(end, -1) }
+}
 
-  let baseUrl = 'https://api.open-meteo.com/v1/forecast'
+async function fetchWeather(lat, lon, win, timezone) {
   const params = new URLSearchParams({
     latitude: String(lat),
     longitude: String(lon),
     daily: 'temperature_2m_max,temperature_2m_min,precipitation_sum,weather_code',
     timezone: timezone || 'auto',
     wind_speed_unit: 'ms',
+    start_date: win.queryStart || win.start,
+    end_date: win.queryEnd || win.end,
   })
-
-  // forecast_days is mutually exclusive with start_date/end_date on Open-Meteo
-  if (effectiveStart < today) {
-    baseUrl = 'https://archive-api.open-meteo.com/v1/archive'
-    params.set('start_date', effectiveStart)
-    params.set('end_date', effectiveEnd < today ? effectiveEnd : today)
-  } else if (effectiveStart <= maxForecastDate) {
-    params.set('start_date', effectiveStart)
-    params.set('end_date', effectiveEnd <= maxForecastDate ? effectiveEnd : maxForecastDate)
-  } else {
-    // Beyond 16-day window — return current forecast, no date filter
-    params.set('forecast_days', '16')
-  }
-
-
+  const baseUrl = win.mode === 'forecast'
+    ? 'https://api.open-meteo.com/v1/forecast'
+    : 'https://archive-api.open-meteo.com/v1/archive'
   const res = await fetchWithTimeout(
     `${baseUrl}?${params.toString()}`,
     { headers: { 'Accept': 'application/json' } },
@@ -299,7 +309,7 @@ function throttleNominatim(fn) {
 async function fetchNominatim(url) {
   const attempt = () => fetchWithTimeout(
     url,
-    { headers: { 'User-Agent': 'TREK-trip-research-plugin/0.6.0 (self-hosted, personal use)' } },
+    { headers: { 'User-Agent': 'TREK-trip-research-plugin/1.2.2 (self-hosted, personal use)' } },
     10000
   )
   return throttleNominatim(async () => {
@@ -347,8 +357,30 @@ async function reverseGeocodeCountry(lat, lon) {
 }
 
 // ── IATA airport code → ISO2 country code ────────────────────────────────────
-// Covers the most common international airports. Built from confirmed
-// debug output (CPH→DK, OTP→RO, PEK→CN, HND→JP) plus major hubs worldwide.
+// Full list (~7,900 airports with IATA codes) from mwgg/Airports, fetched once
+// and cached for a week. IATA_TO_COUNTRY below covers the major hubs, so those
+// resolve instantly and still work if the download fails.
+const AIRPORTS_URL = 'https://raw.githubusercontent.com/mwgg/Airports/master/airports.json'
+
+async function getAirportCountries() {
+  return cachedWithStaleFallback('airports-iata', 7 * 24 * 60 * 60 * 1000, async () => {
+    const res = await fetchWithRetry(AIRPORTS_URL, { headers: { Accept: 'application/json' } }, 30000)
+    if (!res.ok) throw new Error(`airports dataset returned ${res.status}`)
+    const json = await res.json()
+    const byIata = {}
+    for (const a of Object.values(json)) {
+      if (a && a.iata && a.country) byIata[String(a.iata).toUpperCase()] = String(a.country).toUpperCase()
+    }
+    return byIata
+  })
+}
+
+async function airportCountry(iata) {
+  const code = String(iata).trim().toUpperCase()
+  if (IATA_TO_COUNTRY[code]) return IATA_TO_COUNTRY[code]
+  try { return (await getAirportCountries())[code] || null } catch (_e) { return null }
+}
+
 const IATA_TO_COUNTRY = {
   // Europe
   'CPH':'DK','AAL':'DK','BLL':'DK',
@@ -737,6 +769,30 @@ async function getTraveldocAdvisory(kind, countryCode) {
 // ── Electricity/plug override (manual IEC data — see data/electric-plugs.js) ─
 const { ELECTRIC_PLUGS, PLUG_TYPE_LETTERS, PLUG_TYPES_LETTERS_PICS } = require('./electric-plugs.js')
 
+// ── Country name → ISO2, offline ─────────────────────────────────────────────
+// Lets /trip-context resolve "…, Japan" style location strings without a
+// throttled Nominatim call. Names come from the IEC labels in electric-plugs.js,
+// plus common short forms those labels don't use.
+function normalizeCountryName(name) {
+  return String(name).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim()
+}
+const COUNTRY_NAME_TO_ISO2 = {}
+for (const [code, entry] of Object.entries(ELECTRIC_PLUGS)) {
+  if (entry.label) COUNTRY_NAME_TO_ISO2[normalizeCountryName(entry.label)] = code
+}
+Object.assign(COUNTRY_NAME_TO_ISO2, {
+  'usa': 'US', 'united states of america': 'US', 'us': 'US',
+  'uk': 'GB', 'great britain': 'GB', 'england': 'GB', 'scotland': 'GB', 'wales': 'GB', 'northern ireland': 'GB',
+  'south korea': 'KR', 'korea': 'KR', 'north korea': 'KP', 'taiwan': 'TW', 'iran': 'IR', 'laos': 'LA',
+  'czechia': 'CZ', 'syria': 'SY', 'tanzania': 'TZ', 'moldova': 'MD', 'uae': 'AE', 'turkiye': 'TR',
+  'north macedonia': 'MK', 'ivory coast': 'CI', 'the netherlands': 'NL', 'holland': 'NL',
+  'vatican city': 'VA', 'russian federation': 'RU', 'viet nam': 'VN',
+})
+function countryCodeFromName(name) {
+  return COUNTRY_NAME_TO_ISO2[normalizeCountryName(name)] || null
+}
+
 function overridePower(countryCode, fallbackPower) {
   const iec = ELECTRIC_PLUGS[countryCode]
   if (!iec) return fallbackPower
@@ -762,6 +818,9 @@ function overridePower(countryCode, fallbackPower) {
 // Format: id,name,alias,iata,icao,callsign,country,active
 // Fetched once and cached in memory — ~100KB, parses in <10ms.
 const OPENFLIGHTS_URL = 'https://raw.githubusercontent.com/jpatokal/openflights/master/data/airlines.dat'
+
+// IATA codes shown in the airline picker before the user types anything.
+const POPULAR_AIRLINES = ['SK','W6','FR','U2','DY','LH','KL','AF','BA','EK','QR','TK','CA','NH','JL','SQ','QF','CX','UA','AA','DL']
 
 async function getAirlinesList() {
   return cachedWithStaleFallback('openflights-airlines', 24 * 60 * 60 * 1000, async () => {
@@ -804,6 +863,49 @@ async function getAirlinesList() {
   })
 }
 
+// ── per-trip list settings ───────────────────────────────────────────────────
+// A GET/POST route pair for a JSON array stored in ctx.meta under metaKey.
+// `field` names the property in the request body and the response; `clean`
+// sanitizes the posted array before it is saved.
+function tripListRoutes(path, metaKey, field, clean) {
+  return [
+    {
+      method: 'GET',
+      path,
+      auth: true,
+      async handler(req, ctx) {
+        const tripId = Number(req.query.tripId)
+        if (!tripId) return safeJson(200, { error: 'tripId required' })
+        const result = await tryAttempt(async () => {
+          const row = await ctx.meta.get('trip', tripId, metaKey)
+          const value = row ? JSON.parse(typeof row === 'string' ? row : row.value) : []
+          return { [field]: Array.isArray(value) ? value : [] }
+        })
+        return safeJson(200, result)
+      },
+    },
+    {
+      method: 'POST',
+      path,
+      auth: true,
+      async handler(req, ctx) {
+        const tripId = Number(req.body?.tripId)
+        const list = Array.isArray(req.body?.[field]) ? req.body[field] : []
+        if (!tripId) return safeJson(200, { error: 'tripId required' })
+        const result = await tryAttempt(async () => {
+          const value = clean(list)
+          await ctx.meta.set('trip', tripId, metaKey, JSON.stringify(value))
+          return { [field]: value }
+        })
+        return safeJson(200, result)
+      },
+    },
+  ]
+}
+function cleanCountryCodes(list) {
+  return [...new Set(list.map((c) => String(c).toUpperCase()).filter((c) => /^[A-Z]{2}$/.test(c)))]
+}
+
 module.exports = definePlugin({
   async onLoad(ctx) {
     ctx.log.info('trip-research plugin loaded')
@@ -814,45 +916,14 @@ module.exports = definePlugin({
     // — this is purely an optimization, never awaited or required to succeed.
     getPassportData().catch((e) => ctx.log.warn(`passport data warmup failed: ${e?.message || e}`))
     getAirlinesList().catch((e) => ctx.log.warn(`airlines list warmup failed: ${e?.message || e}`))
+    getAirportCountries().catch((e) => ctx.log.warn(`airports dataset warmup failed: ${e?.message || e}`))
   },
 
   routes: [
-    // ── debug: inspect raw trip data shape ───────────────────────────────────
-    {
-      method: 'GET',
-      path: '/debug-trip',
-      auth: true,
-      async handler(req, ctx) {
-        const tripId = Number(req.query.tripId)
-        if (!tripId) return safeJson(200, { error: 'tripId required' })
-        const result = await tryAttempt(async () => {
-          const reservations = await ctx.trips.getReservations(tripId)
-          // Show the first 3 reservations with all fields so we can see
-          // what location contains and whether place_id is populated
-          const sample = (reservations || []).slice(0, 3).map((r) => ({
-            id: r.id,
-            title: r.title,
-            type: r.type,
-            location: r.location,
-            place_id: r.place_id,
-            metadata: r.metadata,
-          }))
-          return { total: (reservations||[]).length, sample }
-        })
-        return safeJson(200, result)
-      },
-    },
-    // Strategy (in priority order):
-    // 1. ctx.trips.getPlaces — broken on this TREK instance (SQL bug) but try anyway
-    // 2. ctx.trips.getById — check if the response includes days with assignments
-    //    (probe 4 showed assignments include full place objects with lat/lng)
-    // 3. Fall back to trip title only if nothing else yields coordinates
-    // ── trip-context: extract countries from flight reservation metadata ───────
-    // ctx.trips.getPlaces is broken (SQL bug). ctx.trips.getById returns no
-    // days/places. But ctx.trips.getReservations returns flight reservations
-    // with metadata containing IATA airport codes which map directly to
-    // country codes without geocoding. Confirmed from debug output: CPH, OTP,
-    // PEK, HND all present in the China+Japan trip flight reservations.
+    // ── trip-context: detect trip countries ──────────────────────────────────
+    // Order: place coordinates (reverse-geocoded), flight arrival airport
+    // (IATA → country, no geocoding), train leg destinations, then the
+    // reservation location string.
     {
       method: 'GET',
       path: '/trip-context',
@@ -877,12 +948,18 @@ module.exports = definePlugin({
           // detected until a later request warms the cache for them.
           let liveGeoCallsLeft = 8
 
-          // 3.3.0: getPlaces SQL bug fixed — use actual place coordinates first
+          // Place coordinates first (getPlaces works from TREK 3.3.0)
           try {
             const raw = await ctx.trips.getPlaces(tripId)
             const arr = Array.isArray(raw) ? raw : (raw?.data || raw?.places || [])
+            // Places within ~10 km of one already checked are skipped so a city
+            // full of saved places spends one lookup, not the whole budget.
+            const checkedCells = new Set()
             for (const p of arr) {
               if (p.lat == null || p.lng == null) continue
+              const cell = `${Number(p.lat).toFixed(1)}:${Number(p.lng).toFixed(1)}`
+              if (checkedCells.has(cell)) continue
+              checkedCells.add(cell)
               if (liveGeoCallsLeft <= 0) break
               liveGeoCallsLeft--
               const cc = await reverseGeocodeCountry(p.lat, p.lng)
@@ -903,7 +980,7 @@ module.exports = definePlugin({
 
             // Strategy 1: flight arrival airport IATA → country
             if (meta?.arrival_airport) {
-              const cc = IATA_TO_COUNTRY[meta.arrival_airport.toUpperCase()]
+              const cc = await airportCountry(meta.arrival_airport)
               if (cc && !seen.has(cc)) {
                 seen.add(cc); detectedCountries.push({ countryCode: cc, name: meta.arrival_airport, source: 'flight' })
               }
@@ -912,8 +989,11 @@ module.exports = definePlugin({
             // Strategy 2: train/transit legs — extract destination city names
             if (meta?.legs && Array.isArray(meta.legs)) {
               for (const leg of meta.legs) {
-                const dest = leg.to || (leg.to && typeof leg.to === 'object' ? leg.to.name : null)
-                if (dest && typeof dest === 'string' && dest.length > 2 && liveGeoCallsLeft > 0) {
+                const dest = typeof leg.to === 'object' && leg.to ? leg.to.name : leg.to
+                const localCc = typeof dest === 'string' ? countryCodeFromName(dest.split(',').pop()) : null
+                if (localCc) {
+                  if (!seen.has(localCc)) { seen.add(localCc); detectedCountries.push({ countryCode: localCc, name: dest, source: 'train' }) }
+                } else if (dest && typeof dest === 'string' && dest.length > 2 && liveGeoCallsLeft > 0) {
                   liveGeoCallsLeft--
                   try {
                     const geo = await geocodeCity(dest, '')
@@ -928,22 +1008,23 @@ module.exports = definePlugin({
               }
             }
 
-            // Strategy 3: location string — geocode the full address
-            if (r.location && typeof r.location === 'string' && r.location.length > 5 && liveGeoCallsLeft > 0) {
-              liveGeoCallsLeft--
-              try {
-                // The location string often ends with ", Country" — extract last part
-                const parts = r.location.split(',').map((p) => p.trim()).filter(Boolean)
-                const countryPart = parts[parts.length - 1]
-                // Try geocoding just the country name part first (faster, more reliable)
-                const geo = await geocodeCity(countryPart, '')
-                if (geo) {
-                  const cc = await reverseGeocodeCountry(geo.lat, geo.lon)
-                  if (cc && !seen.has(cc)) {
-                    seen.add(cc); detectedCountries.push({ countryCode: cc, name: r.title || countryPart, source: 'location' })
-                  }
-                }
-              } catch (_e) {}
+            // Strategy 3: location string
+            // The location string usually ends with ", Country": resolve that
+            // offline first, and only geocode when the name isn't recognised.
+            if (r.location && typeof r.location === 'string' && r.location.length > 5) {
+              const parts = r.location.split(',').map((p) => p.trim()).filter(Boolean)
+              const countryPart = parts[parts.length - 1]
+              let cc = countryCodeFromName(countryPart)
+              if (!cc && liveGeoCallsLeft > 0) {
+                liveGeoCallsLeft--
+                try {
+                  const geo = await geocodeCity(countryPart, '')
+                  if (geo) cc = await reverseGeocodeCountry(geo.lat, geo.lon)
+                } catch (_e) {}
+              }
+              if (cc && !seen.has(cc)) {
+                seen.add(cc); detectedCountries.push({ countryCode: cc, name: r.title || countryPart, source: 'location' })
+              }
             }
           }
 
@@ -972,18 +1053,16 @@ module.exports = definePlugin({
           // slightly differently (e.g. it splits out ETA from e-visa) and is
           // updated independently of the passport-index-dataset, so the two
           // occasionally disagree on borderline cases.
-          let henleyData = null
-          try {
-            henleyData = await cached(`henley:${passport}`, 24 * 60 * 60 * 1000, () => getHenleyVisaData(passport))
-          } catch (_e) { /* best-effort — henley fields stay null below */ }
+          // Both lookups are best-effort and run in parallel; a failure leaves the field null.
+          const henleyPromise = cachedWithStaleFallback(`henley:${passport}`, 24 * 60 * 60 * 1000, () => getHenleyVisaData(passport)).catch(() => null)
+          const wikivoyagePromise = dest && title
+            ? cachedWithStaleFallback(`visa-notes:${title}`, 24 * 60 * 60 * 1000, () => getVisaNotes(title)).catch(() => null)
+            : Promise.resolve(null)
+          const [henleyData, wikivoyage] = await Promise.all([henleyPromise, wikivoyagePromise])
 
           if (dest) {
             const req = requirements[dest]
             if (!req) return { error: `No data for destination "${dest}"` }
-            let wikivoyage = null
-            if (title) {
-              wikivoyage = await cached(`visa-notes:${title}`, 24 * 60 * 60 * 1000, () => getVisaNotes(title))
-            }
             const henley = henleyData ? (henleyData.byDest[dest] || { category: 'Unknown', name: null }) : null
             return { passport, dest, ...interpretRequirement(req), wikivoyage, henley }
           }
@@ -1024,7 +1103,7 @@ module.exports = definePlugin({
             const holidays = await cached(
               `holidays:${countryCode}:${year}`,
               24 * 60 * 60 * 1000,
-              () => fetchHolidays(toNagerCode(countryCode), year)
+              () => fetchHolidays(countryCode, year)
             )
             all.push(...holidays)
           }
@@ -1062,8 +1141,9 @@ module.exports = definePlugin({
       async handler(req, ctx) {
         const city = (req.query.city || '').trim()
         const countryCode = (req.query.countryCode || '').toUpperCase()
-        const startDate = req.query.startDate
-        const endDate = req.query.endDate
+        const isDate = (v) => typeof v === 'string' && /^d{4}-d{2}-d{2}$/.test(v)
+        const startDate = isDate(req.query.startDate) ? req.query.startDate : null
+        const endDate = isDate(req.query.endDate) ? req.query.endDate : null
         const latParam = req.query.lat ? parseFloat(req.query.lat) : null
         const lonParam = req.query.lon ? parseFloat(req.query.lon) : null
         if (!city && (latParam == null || lonParam == null)) return safeJson(200, { error: 'city or lat/lon required' })
@@ -1077,10 +1157,12 @@ module.exports = definePlugin({
           }
           if (!geo) return { error: `Could not geocode "${city}"` }
 
-          const weather = await fetchWeather(geo.lat, geo.lon, startDate, endDate, 'auto')
+          const win = weatherWindow(startDate, endDate, new Date().toISOString().slice(0, 10))
+          const weather = await fetchWeather(geo.lat, geo.lon, win, 'auto')
           const daily = weather.daily
           const days = (daily.time || []).map((date, i) => ({
-            date,
+            // lastYear data is relabelled onto the trip dates it stands in for
+            date: win.mode === 'lastYear' ? addDays(win.start, i) : date,
             maxTemp: daily.temperature_2m_max?.[i] ?? null,
             minTemp: daily.temperature_2m_min?.[i] ?? null,
             precipitation: daily.precipitation_sum?.[i] ?? null,
@@ -1088,17 +1170,11 @@ module.exports = definePlugin({
             code: daily.weather_code?.[i] ?? 0,
           }))
 
-          const today = new Date().toISOString().slice(0, 10)
-          const maxForecastDate = new Date(Date.now() + 16 * 86400000).toISOString().slice(0, 10)
-          const requestedStart = startDate || today
-          const isBeyondForecast = requestedStart > maxForecastDate
-          const isHistorical = startDate && startDate < today
-
           return {
-            city, lat: geo.lat, lon: geo.lon, days,
-            note: isBeyondForecast
-              ? `Trip dates (${startDate}) are beyond the 16-day forecast window — showing current forecast instead. Check back closer to your trip.`
-              : isHistorical ? `Showing historical weather data.` : null,
+            city, lat: geo.lat, lon: geo.lon, days, mode: win.mode,
+            note: win.mode === 'lastYear'
+              ? `Your trip is more than 16 days away, so there is no forecast yet. Showing what the weather was on the same dates last year (${win.queryStart.slice(0, 4)}) as a guide.`
+              : win.mode === 'archive' ? 'Showing recorded weather for these dates.' : null,
           }
         })
         return safeJson(200, result)
@@ -1126,111 +1202,22 @@ module.exports = definePlugin({
       },
     },
 
-    // ── duty-free: per-trip country list stored in meta ──────────────────────
-    {
-      method: 'GET',
-      path: '/duty-free/countries',
-      auth: true,
-      async handler(req, ctx) {
-        const tripId = Number(req.query.tripId)
-        if (!tripId) return safeJson(200, { error: 'tripId required' })
-        const result = await tryAttempt(async () => {
-          const row = await ctx.meta.get('trip', tripId, 'duty_free_countries')
-          const countries = row ? JSON.parse(typeof row === 'string' ? row : row.value) : []
-          return { countries: Array.isArray(countries) ? countries : [] }
-        })
-        return safeJson(200, result)
-      },
-    },
-    {
-      method: 'POST',
-      path: '/duty-free/countries',
-      auth: true,
-      async handler(req, ctx) {
-        const tripId = Number(req.body?.tripId)
-        const countries = Array.isArray(req.body?.countries) ? req.body.countries : []
-        if (!tripId) return safeJson(200, { error: 'tripId required' })
-        const result = await tryAttempt(async () => {
-          const clean = [...new Set(countries.map((c) => String(c).toUpperCase()).filter((c) => /^[A-Z]{2}$/.test(c)))]
-          await ctx.meta.set('trip', tripId, 'duty_free_countries', JSON.stringify(clean))
-          return { countries: clean }
-        })
-        return safeJson(200, result)
-      },
-    },
-
-    // ── briefing: per-trip country list stored in meta ───────────────────────
-    // Drives Overview/Safety/Health/Culture/Connectivity — same shape as
-    // duty-free/countries above so a multi-country trip only has to add each
-    // country once instead of re-selecting it per tab.
-    {
-      method: 'GET',
-      path: '/briefing/countries',
-      auth: true,
-      async handler(req, ctx) {
-        const tripId = Number(req.query.tripId)
-        if (!tripId) return safeJson(200, { error: 'tripId required' })
-        const result = await tryAttempt(async () => {
-          const row = await ctx.meta.get('trip', tripId, 'briefing_countries')
-          const countries = row ? JSON.parse(typeof row === 'string' ? row : row.value) : []
-          return { countries: Array.isArray(countries) ? countries : [] }
-        })
-        return safeJson(200, result)
-      },
-    },
-    {
-      method: 'POST',
-      path: '/briefing/countries',
-      auth: true,
-      async handler(req, ctx) {
-        const tripId = Number(req.body?.tripId)
-        const countries = Array.isArray(req.body?.countries) ? req.body.countries : []
-        if (!tripId) return safeJson(200, { error: 'tripId required' })
-        const result = await tryAttempt(async () => {
-          const clean = [...new Set(countries.map((c) => String(c).toUpperCase()).filter((c) => /^[A-Z]{2}$/.test(c)))]
-          await ctx.meta.set('trip', tripId, 'briefing_countries', JSON.stringify(clean))
-          return { countries: clean }
-        })
-        return safeJson(200, result)
-      },
-    },
-
-    // ── settings: manual override for auto-detected trip countries ───────────
-    // /trip-context detects countries from reservations/places/geocoding,
-    // which can mis-tag a leg (e.g. a layover airport) or miss one entirely.
-    // This lets the config panel pin the exact country list instead; an
-    // empty override falls back to whatever /trip-context auto-detected.
-    {
-      method: 'GET',
-      path: '/settings/countries',
-      auth: true,
-      async handler(req, ctx) {
-        const tripId = Number(req.query.tripId)
-        if (!tripId) return safeJson(200, { error: 'tripId required' })
-        const result = await tryAttempt(async () => {
-          const row = await ctx.meta.get('trip', tripId, 'countries_override')
-          const countries = row ? JSON.parse(typeof row === 'string' ? row : row.value) : []
-          return { countries: Array.isArray(countries) ? countries : [] }
-        })
-        return safeJson(200, result)
-      },
-    },
-    {
-      method: 'POST',
-      path: '/settings/countries',
-      auth: true,
-      async handler(req, ctx) {
-        const tripId = Number(req.body?.tripId)
-        const countries = Array.isArray(req.body?.countries) ? req.body.countries : []
-        if (!tripId) return safeJson(200, { error: 'tripId required' })
-        const result = await tryAttempt(async () => {
-          const clean = [...new Set(countries.map((c) => String(c).toUpperCase()).filter((c) => /^[A-Z]{2}$/.test(c)))]
-          await ctx.meta.set('trip', tripId, 'countries_override', JSON.stringify(clean))
-          return { countries: clean }
-        })
-        return safeJson(200, result)
-      },
-    },
+    // ── per-trip lists stored in ctx.meta (see tripListRoutes) ───────────────
+    // duty-free and briefing: the countries each tab shows, so a multi-country
+    // trip only adds each country once.
+    ...tripListRoutes('/duty-free/countries', 'duty_free_countries', 'countries', cleanCountryCodes),
+    ...tripListRoutes('/briefing/countries', 'briefing_countries', 'countries', cleanCountryCodes),
+    // Overrides for what /trip-context and /luggage/auto-airlines auto-detect
+    // (they can mis-tag a layover or miss a leg). An empty override means
+    // "use the auto-detected value" — documented client-side.
+    ...tripListRoutes('/settings/countries', 'countries_override', 'countries', cleanCountryCodes),
+    ...tripListRoutes('/settings/airlines', 'airlines_override', 'airlines', (list) =>
+      [...new Set(list.map((a) => String(a).slice(0, 80).trim()).filter(Boolean))].slice(0, 30)),
+    // Luggage tab: one { name, airline } entry per traveler.
+    ...tripListRoutes('/luggage/entries', 'luggage_entries', 'entries', (list) => list
+      .map((e) => ({ name: String(e?.name || '').slice(0, 60).trim(), airline: String(e?.airline || '').slice(0, 60).trim() }))
+      .filter((e) => e.name && e.airline)
+      .slice(0, 50)),
 
     // ── settings: manual override for auto-detected trip dates ───────────────
     // Auto-detection (see /trip-context) only looks at reservation metadata,
@@ -1266,79 +1253,6 @@ module.exports = definePlugin({
         const result = await tryAttempt(async () => {
           await ctx.meta.set('trip', tripId, 'trip_dates_override', JSON.stringify({ startDate, endDate }))
           return { startDate, endDate }
-        })
-        return safeJson(200, result)
-      },
-    },
-
-    // ── settings: manual override for auto-detected airlines ─────────────────
-    // /luggage/auto-airlines parses free-text reservation metadata and can
-    // mis-parse or miss an airline; this lets the config panel correct it.
-    // An empty override list is indistinguishable from "no override" (both
-    // fall back to auto-detected) — documented client-side.
-    {
-      method: 'GET',
-      path: '/settings/airlines',
-      auth: true,
-      async handler(req, ctx) {
-        const tripId = Number(req.query.tripId)
-        if (!tripId) return safeJson(200, { error: 'tripId required' })
-        const result = await tryAttempt(async () => {
-          const row = await ctx.meta.get('trip', tripId, 'airlines_override')
-          const airlines = row ? JSON.parse(typeof row === 'string' ? row : row.value) : []
-          return { airlines: Array.isArray(airlines) ? airlines : [] }
-        })
-        return safeJson(200, result)
-      },
-    },
-    {
-      method: 'POST',
-      path: '/settings/airlines',
-      auth: true,
-      async handler(req, ctx) {
-        const tripId = Number(req.body?.tripId)
-        const airlines = Array.isArray(req.body?.airlines) ? req.body.airlines : []
-        if (!tripId) return safeJson(200, { error: 'tripId required' })
-        const result = await tryAttempt(async () => {
-          const clean = [...new Set(airlines.map((a) => String(a).slice(0, 80).trim()).filter(Boolean))].slice(0, 30)
-          await ctx.meta.set('trip', tripId, 'airlines_override', JSON.stringify(clean))
-          return { airlines: clean }
-        })
-        return safeJson(200, result)
-      },
-    },
-
-    // ── luggage: per-trip traveler entries stored in meta ────────────────────
-    {
-      method: 'GET',
-      path: '/luggage/entries',
-      auth: true,
-      async handler(req, ctx) {
-        const tripId = Number(req.query.tripId)
-        if (!tripId) return safeJson(200, { error: 'tripId required' })
-        const result = await tryAttempt(async () => {
-          const row = await ctx.meta.get('trip', tripId, 'luggage_entries')
-          const entries = row ? JSON.parse(typeof row === 'string' ? row : row.value) : []
-          return { entries: Array.isArray(entries) ? entries : [] }
-        })
-        return safeJson(200, result)
-      },
-    },
-    {
-      method: 'POST',
-      path: '/luggage/entries',
-      auth: true,
-      async handler(req, ctx) {
-        const tripId = Number(req.body?.tripId)
-        const entries = Array.isArray(req.body?.entries) ? req.body.entries : []
-        if (!tripId) return safeJson(200, { error: 'tripId required' })
-        const result = await tryAttempt(async () => {
-          const clean = entries
-            .map((e) => ({ name: String(e.name || '').slice(0, 60).trim(), airline: String(e.airline || '').slice(0, 60).trim() }))
-            .filter((e) => e.name && e.airline)
-            .slice(0, 50)
-          await ctx.meta.set('trip', tripId, 'luggage_entries', JSON.stringify(clean))
-          return { entries: clean }
         })
         return safeJson(200, result)
       },
@@ -1418,17 +1332,15 @@ module.exports = definePlugin({
             matches = airlines.filter((a) => a.searchable.includes(query)).slice(0, 50)
           } else if (detectedParam.length) {
             // No query — show detected trip airlines first, then popular carriers
-            const POPULAR = ['SK','W6','FR','U2','DY','LH','KL','AF','BA','EK','QR','TK','CA','NH','JL','SQ','QF','CX','UA','AA','DL']
             const detected = airlines.filter((a) =>
               detectedParam.some((d) => a.name.toLowerCase().includes(d) || a.iata.toLowerCase() === d || (a.callsign||'').toLowerCase() === d)
             )
-            const popular = POPULAR.map((code) => airlines.find((a) => a.iata === code)).filter(Boolean)
+            const popular = POPULAR_AIRLINES.map((code) => airlines.find((a) => a.iata === code)).filter(Boolean)
             const seenIata = new Set([...detected.map((a) => a.iata), ...popular.map((a) => a.iata)])
             matches = [...detected, ...popular, ...airlines.filter((a) => !seenIata.has(a.iata)).slice(0, 20)]
           } else {
             // Empty — show popular carriers
-            const POPULAR = ['SK','W6','FR','U2','DY','LH','KL','AF','BA','EK','QR','TK','CA','NH','JL','SQ','QF','CX','UA','AA','DL']
-            matches = POPULAR.map((code) => airlines.find((a) => a.iata === code)).filter(Boolean)
+            matches = POPULAR_AIRLINES.map((code) => airlines.find((a) => a.iata === code)).filter(Boolean)
           }
           return { airlines: matches.slice(0, 50) }
         })
@@ -1487,7 +1399,7 @@ module.exports = definePlugin({
         const countryCode = (req.query.country || '').toUpperCase()
         if (!countryCode) return safeJson(200, { error: 'country required' })
         const result = await tryAttempt(async () => {
-          const features = await cached('gdacs:events', 30 * 60 * 1000, fetchGdacsEvents)
+          const features = await cachedWithStaleFallback('gdacs:events', 30 * 60 * 1000, fetchGdacsEvents)
           const events = hazardsForCountry(features, countryCode)
           return { country: countryCode, total: events.length, events, source: 'GDACS (gdacs.org) — live current alerts' }
         })
@@ -1504,7 +1416,7 @@ module.exports = definePlugin({
         const title = (req.query.title || '').trim()
         if (!title) return safeJson(200, { error: 'title required' })
         const result = await tryAttempt(async () => {
-          const data = await cached(`etiquette:${title}`, 24 * 60 * 60 * 1000, () => getEtiquette(title))
+          const data = await cachedWithStaleFallback(`etiquette:${title}`, 24 * 60 * 60 * 1000, () => getEtiquette(title))
           if (!data.available) return { available: false, title, message: `No Wikivoyage "Respect" section found for "${title}".` }
           return { available: true, title, ...data }
         })
@@ -1521,7 +1433,7 @@ module.exports = definePlugin({
         const countryCode = (req.query.country || '').trim().toUpperCase()
         if (!countryCode) return safeJson(200, { error: 'country (ISO2 code) required' })
         const result = await tryAttempt(async () => {
-          const data = await cached(`travelhealth:${countryCode}`, 24 * 60 * 60 * 1000, () => getTraveldocAdvisory('Health', countryCode))
+          const data = await cachedWithStaleFallback(`travelhealth:${countryCode}`, 24 * 60 * 60 * 1000, () => getTraveldocAdvisory('Health', countryCode))
           return { country: countryCode, ...data }
         })
         return safeJson(200, result)
@@ -1535,7 +1447,7 @@ module.exports = definePlugin({
         const countryCode = (req.query.country || '').trim().toUpperCase()
         if (!countryCode) return safeJson(200, { error: 'country (ISO2 code) required' })
         const result = await tryAttempt(async () => {
-          const data = await cached(`travelcustoms:${countryCode}`, 24 * 60 * 60 * 1000, () => getTraveldocAdvisory('Customs', countryCode))
+          const data = await cachedWithStaleFallback(`travelcustoms:${countryCode}`, 24 * 60 * 60 * 1000, () => getTraveldocAdvisory('Customs', countryCode))
           return { country: countryCode, ...data }
         })
         return safeJson(200, result)
@@ -1580,4 +1492,4 @@ module.exports = definePlugin({
 // parsing helpers directly, without spinning up the plugin runtime. The TREK
 // loader only reads the properties definePlugin() itself defines, so this
 // extra property is inert in production.
-module.exports._testUtils = { traveldocHtmlToLines, stripHtmlToText, parseHeadingCategories, extractFreeToImportSection }
+module.exports._testUtils = { traveldocHtmlToLines, stripHtmlToText, parseHeadingCategories, extractFreeToImportSection, weatherWindow, countryCodeFromName }
